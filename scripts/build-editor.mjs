@@ -3,8 +3,11 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const result = await build({
-  entryPoints: ["src/editor/index.js"],
-  outfile: "src/main/resources/static/vendor/editor.js",
+  entryPoints: {
+    editor: "src/editor/index.js",
+    analytics: "src/analytics/index.js",
+  },
+  outdir: "src/main/resources/static/vendor",
   bundle: true,
   minify: true,
   format: "esm",
