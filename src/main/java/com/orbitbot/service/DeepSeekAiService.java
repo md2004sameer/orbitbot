@@ -88,6 +88,10 @@ public class DeepSeekAiService {
                 separate changes so the original structure is preserved. The replacement is the
                 complete text that should take the place of its anchor, including any words within
                 the anchor that should stay. For selected or section scope, only edit the supplied passage.
+                When a replacement creates structured content, use Markdown block syntax in replacement:
+                #/##/### headings, - [ ] and - [x] task lists, -/* bulleted lists,
+                1. numbered lists, fenced ```language code blocks, blockquotes, tables, and HTTPS Markdown images.
+                Do not use raw HTML. Keep tables compact and use one separator row.
                 """;
 
         ObjectNode requestBody = objectMapper.createObjectNode();

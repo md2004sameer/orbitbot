@@ -57,6 +57,7 @@ class DeepSeekAiServiceTests {
 
             JsonNode messages = received.get().path("messages");
             assertTrue(messages.get(1).path("content").asText().contains("draft"));
+            assertTrue(messages.get(0).path("content").asText().contains("Markdown block syntax"));
             assertEquals("Rewrite professionally", messages.get(messages.size() - 1).path("content").asText());
             long instructionCount = 0;
             for (JsonNode message : messages) {

@@ -19,7 +19,186 @@ function overlaps(first, second) {
   return first.from === second.from || (first.from < second.to && second.from < first.to);
 }
 
+function markdownInline(schema, value) {
+  const content = [];
+  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\))/gu;
+  let cursor = 0;
+  let match;
+  while ((match = pattern.exec(value)) !== null) {
+    if (match.index > cursor) content.push(schema.text(value.slice(cursor, match.index)));
+    const token = match[0];
+    if (match[2]) {
+      content.push({ type: "image", attrs: { src: match[3], alt: match[2], title: null } });
+    } else if (match[4]) {
+      content.push(schema.text(match[4], [schema.marks.link.create({
+        href: match[5],
+        target: "_blank",
+        rel: "noopener noreferrer nofollow",
+        class: null,
+      })]));
+    } else if (token.startsWith("**") || token.startsWith("__")) {
+      content.push(schema.text(token.slice(2, -2), [schema.marks.bold.create()]));
+    } else if (token.startsWith("`")) {
+      content.push(schema.text(token.slice(1, -1), [schema.marks.code.create()]));
+    } else {
+      content.push(schema.text(token.slice(1, -1), [schema.marks.italic.create()]));
+    }
+    cursor = pattern.lastIndex;
+  }
+  if (cursor < value.length) content.push(schema.text(value.slice(cursor)));
+  return content.filter((node) => node?.text !== "" || node?.type === "image");
+}
+
+function markdownToTiptapNodes(schema, markdown) {
+  const value = markdown.replace(/\r\n?/gu, "\n").trim();
+  if (!value) return null;
+  const hasBlocks = /^(#{1,3}\s|[-*]\s+\[[ xX]\]\s|[-*+]\s+|>\s|\d+[.)]\s+|```|<details|\|.+\|)/mu.test(value);
+  if (!hasBlocks) return null;
+
+  const blocks = [];
+  const lines = value.split("\n");
+  let index = 0;
+  const paragraph = () => {
+    const paragraphLines = [];
+    while (index < lines.length && lines[index].trim()
+      && !/^(#{1,3}\s|[-*]\s+\[[ xX]\]\s|[-*+]\s+|\d+[.)]\s+|>\s|```|\|.+\|)/u.test(lines[index])) {
+      paragraphLines.push(lines[index].trim());
+      index += 1;
+    }
+    if (paragraphLines.length) blocks.push(schema.node("paragraph", null, markdownInline(schema, paragraphLines.join(" "))));
+  };
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) { index += 1; continue; }
+
+    let heading = /^(#{1,3})\s+(.+)$/u.exec(line);
+    if (heading) {
+      blocks.push(schema.node("heading", { level: heading[1].length }, markdownInline(schema, heading[2])));
+      index += 1;
+      continue;
+    }
+
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim() || null;
+      index += 1;
+      const code = [];
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index += 1;
+      blocks.push(schema.node("codeBlock", { language }, code.length ? [schema.text(code.join("\n"))] : null));
+      continue;
+    }
+
+    const task = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(line);
+    if (task) {
+      const items = [];
+      while (index < lines.length) {
+        const item = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push(schema.node("taskItem", { checked: item[1].toLowerCase() === "x" },
+          [schema.node("paragraph", null, markdownInline(schema, item[2]))]));
+        index += 1;
+      }
+      blocks.push(schema.node("taskList", null, items));
+      continue;
+    }
+
+    const unordered = /^[-*+]\s+(.+)$/u.exec(line);
+    if (unordered) {
+      const items = [];
+      while (index < lines.length) {
+        const item = /^[-*+]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push(schema.node("listItem", null,
+          [schema.node("paragraph", null, markdownInline(schema, item[1]))]));
+        index += 1;
+      }
+      blocks.push(schema.node("bulletList", null, items));
+      continue;
+    }
+
+    const ordered = /^\d+[.)]\s+(.+)$/u.exec(line);
+    if (ordered) {
+      const items = [];
+      let start = 1;
+      if (/^(\d+)/u.test(line)) start = Number.parseInt(line.match(/^(\d+)/u)[1], 10);
+      while (index < lines.length) {
+        const item = /^\d+[.)]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push(schema.node("listItem", null,
+          [schema.node("paragraph", null, markdownInline(schema, item[1]))]));
+        index += 1;
+      }
+      blocks.push(schema.node("orderedList", { start, type: null, tight: true }, items));
+      continue;
+    }
+
+    if (line.startsWith("> ")) {
+      const quote = [];
+      while (index < lines.length && /^>\s?/u.test(lines[index])) {
+        quote.push(lines[index].replace(/^>\s?/u, ""));
+        index += 1;
+      }
+      if (/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/iu.test(quote[0] || "")) {
+        const label = quote.shift().replace(/^\[!|\]$/gu, "");
+        blocks.push(schema.node("callout", null,
+          [schema.node("paragraph", null, markdownInline(schema, `${label}: ${quote.join(" ")}`.trim()))]));
+      } else {
+        blocks.push(schema.node("blockquote", null,
+          [schema.node("paragraph", null, markdownInline(schema, quote.join(" ")))]));
+      }
+      continue;
+    }
+
+    if (/^\|.+\|$/u.test(line)) {
+      const rows = [];
+      while (index < lines.length && /^\|.+\|$/u.test(lines[index])) {
+        const divider = /^\|[\s:-]+\|(?:[\s:-]+\|)*$/u.test(lines[index]);
+        if (!divider) {
+          const cells = lines[index].split("|").slice(1, -1).map((cell) => cell.trim());
+          const header = rows.length === 0;
+          rows.push(schema.node("tableRow", null, cells.map((cell) =>
+            schema.node(header ? "tableHeader" : "tableCell", null,
+              [schema.node("paragraph", null, markdownInline(schema, cell))]))));
+        }
+        index += 1;
+      }
+      if (rows.length) blocks.push(schema.node("table", null, rows));
+      continue;
+    }
+
+    paragraph();
+  }
+
+  return blocks.map((node) => {
+    try { return schema.nodeFromJSON(node.toJSON()); } catch { return null; }
+  }).filter(Boolean);
+}
+
 function replaceText(transaction, { range: { from, to }, replacement }) {
+  const structured = markdownToTiptapNodes(transaction.doc.type.schema, replacement);
+  if (structured) {
+    let start = from;
+    let end = to;
+    if (from === to) {
+      const $from = transaction.doc.resolve(from);
+      if ($from.depth > 0) {
+        start = $from.pos;
+        end = $from.pos;
+      }
+    } else {
+      try {
+        const $from = transaction.doc.resolve(from);
+        const $to = transaction.doc.resolve(to);
+        if ($from.depth > 0) start = $from.before(1);
+        if ($to.depth > 0) end = $to.after(1);
+      } catch {
+        // Keep the exact range if it cannot be mapped to enclosing blocks.
+      }
+    }
+    transaction.replaceWith(start, end, structured);
+    return;
+  }
   const lines = replacement.split("\n");
   const start = transaction.doc.resolve(from);
   const { hardBreak } = transaction.doc.type.schema.nodes;
@@ -38,9 +217,9 @@ function replaceText(transaction, { range: { from, to }, replacement }) {
 }
 
 function renderMarkdownText(container, value) {
-  const lines = value.split("\n");
+  const lines = value.replace(/\r\n?/gu, "\n").split("\n");
+  let index = 0;
   let paragraph = [];
-  let list = null;
   const flushParagraph = () => {
     if (!paragraph.length) return;
     const node = document.createElement("p");
@@ -48,29 +227,121 @@ function renderMarkdownText(container, value) {
     container.append(node);
     paragraph = [];
   };
-  const flushList = () => {
-    if (list) container.append(list);
-    list = null;
-  };
 
-  for (const line of lines) {
-    const item = /^\s*[-*]\s+(.+)$/u.exec(line);
-    if (item) {
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
       flushParagraph();
-      if (!list) list = document.createElement("ul");
-      const entry = document.createElement("li");
-      entry.textContent = item[1];
-      list.append(entry);
-    } else if (line.trim()) {
-      flushList();
-      paragraph.push(line.trim());
-    } else {
-      flushParagraph();
-      flushList();
+      index += 1;
+      continue;
     }
+    const heading = /^(#{1,3})\s+(.+)$/u.exec(line);
+    if (heading) {
+      flushParagraph();
+      const node = document.createElement(`h${heading[1].length}`);
+      node.textContent = heading[2];
+      container.append(node);
+      index += 1;
+      continue;
+    }
+    if (line.startsWith("```")) {
+      flushParagraph();
+      index += 1;
+      const code = [];
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index += 1;
+      const node = document.createElement("pre");
+      const copy = document.createElement("code");
+      copy.textContent = code.join("\n");
+      node.append(copy);
+      container.append(node);
+      continue;
+    }
+    if (/^\|.+\|$/u.test(line)) {
+      flushParagraph();
+      const table = document.createElement("table");
+      let rowIndex = 0;
+      while (index < lines.length && /^\|.+\|$/u.test(lines[index])) {
+        if (/^\|[\s:-]+\|/u.test(lines[index])) { index += 1; continue; }
+        const cells = lines[index].split("|").slice(1, -1).map((cell) => cell.trim());
+        const row = document.createElement("tr");
+        cells.forEach((cell) => {
+          const node = document.createElement(rowIndex === 0 ? "th" : "td");
+          node.textContent = cell;
+          row.append(node);
+        });
+        table.append(row);
+        rowIndex += 1;
+        index += 1;
+      }
+      container.append(table);
+      continue;
+    }
+    const task = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(line);
+    if (task) {
+      flushParagraph();
+      const list = document.createElement("ul");
+      list.className = "ai-markdown-task-list";
+      while (index < lines.length) {
+        const item = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        const entry = document.createElement("li");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = item[1].toLowerCase() === "x";
+        checkbox.disabled = true;
+        entry.append(checkbox, document.createTextNode(` ${item[2]}`));
+        list.append(entry);
+        index += 1;
+      }
+      container.append(list);
+      continue;
+    }
+    const listItem = /^[-*+]\s+(.+)$/u.exec(line);
+    if (listItem) {
+      flushParagraph();
+      const list = document.createElement("ul");
+      while (index < lines.length) {
+        const item = /^[-*+]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        const entry = document.createElement("li");
+        entry.textContent = item[1];
+        list.append(entry);
+        index += 1;
+      }
+      container.append(list);
+      continue;
+    }
+    if (/^\d+[.)]\s+(.+)$/u.test(line)) {
+      flushParagraph();
+      const list = document.createElement("ol");
+      while (index < lines.length) {
+        const item = /^\d+[.)]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        const entry = document.createElement("li");
+        entry.textContent = item[1];
+        list.append(entry);
+        index += 1;
+      }
+      container.append(list);
+      continue;
+    }
+    if (line.startsWith("> ")) {
+      flushParagraph();
+      const quote = document.createElement("blockquote");
+      const parts = [];
+      while (index < lines.length && /^>\s?/u.test(lines[index])) {
+        parts.push(lines[index].replace(/^>\s?/u, ""));
+        index += 1;
+      }
+      quote.textContent = parts.join(" ");
+      container.append(quote);
+      continue;
+    }
+    paragraph.push(line.trim());
+    index += 1;
   }
   flushParagraph();
-  flushList();
 }
 
 export function createAiAssistant({
