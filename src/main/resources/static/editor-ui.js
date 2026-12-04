@@ -22,6 +22,164 @@ let pointerBlockDrag = null;
 let activeTable = null;
 let insertions = null;
 
+function markdownInlineJson(value) {
+  const content = [];
+  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\))/gu;
+  let cursor = 0;
+  let match;
+  while ((match = pattern.exec(value)) !== null) {
+    if (match.index > cursor) content.push({ type: "text", text: value.slice(cursor, match.index) });
+    const token = match[0];
+    if (match[2]) {
+      content.push({
+        type: "text",
+        text: match[2],
+        marks: [{
+          type: "link",
+          attrs: { href: match[3], target: "_blank", rel: "noopener noreferrer nofollow", class: null },
+        }],
+      });
+    } else if (token.startsWith("**") || token.startsWith("__")) {
+      content.push({ type: "text", text: token.slice(2, -2), marks: [{ type: "bold" }] });
+    } else if (token.startsWith("`")) {
+      content.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "code" }] });
+    } else {
+      content.push({ type: "text", text: token.slice(1, -1), marks: [{ type: "italic" }] });
+    }
+    cursor = pattern.lastIndex;
+  }
+  if (cursor < value.length) content.push({ type: "text", text: value.slice(cursor) });
+  return content;
+}
+
+function markdownParagraphJson(value) {
+  return { type: "paragraph", content: markdownInlineJson(value) };
+}
+
+function markdownTableJson(lines, start) {
+  const rows = [];
+  let index = start;
+  let isHeader = true;
+  while (index < lines.length && /^\|.+\|$/u.test(lines[index])) {
+    const divider = /^\|[\s:-]+\|(?:[\s:-]+\|)*$/u.test(lines[index]);
+    if (!divider) {
+      const cells = lines[index].split("|").slice(1, -1).map((cell) => cell.trim());
+      rows.push({
+        type: "tableRow",
+        content: cells.map((cell) => ({
+          type: isHeader ? "tableHeader" : "tableCell",
+          content: [markdownParagraphJson(cell)],
+        })),
+      });
+      isHeader = false;
+    }
+    index += 1;
+  }
+  return { result: rows.length ? { type: "table", content: rows } : null, next: index };
+}
+
+function markdownPasteToJson(text) {
+  const value = text.replace(/\r\n?/gu, "\n").trim();
+  if (!value) return null;
+  const markdownPattern = /(^#{1,3}\s|^[-*+]\s|^\d+[.)]\s|^>\s|^```|^\|.+\|$|\[[ xX]\])/mu;
+  if (!markdownPattern.test(value)) return null;
+
+  const lines = value.split("\n");
+  const content = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) { index += 1; continue; }
+
+    const heading = /^(#{1,3})\s+(.+)$/u.exec(line);
+    if (heading) {
+      content.push({ type: "heading", attrs: { level: heading[1].length }, content: markdownInlineJson(heading[2]) });
+      index += 1;
+      continue;
+    }
+    if (line.startsWith("```")) {
+      const language = line.slice(3).trim() || null;
+      const code = [];
+      index += 1;
+      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
+      if (index < lines.length) index += 1;
+      content.push({ type: "codeBlock", attrs: { language }, content: code.length ? [{ type: "text", text: code.join("\n") }] : [] });
+      continue;
+    }
+    if (/^\|.+\|$/u.test(line)) {
+      const table = markdownTableJson(lines, index);
+      if (table.result) content.push(table.result);
+      index = table.next;
+      continue;
+    }
+    if (/^[-*]\s+\[([ xX])\]\s+(.+)$/u.test(line)) {
+      const items = [];
+      while (index < lines.length) {
+        const item = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push({
+          type: "taskItem",
+          attrs: { checked: item[1].toLowerCase() === "x" },
+          content: [markdownParagraphJson(item[2])],
+        });
+        index += 1;
+      }
+      content.push({ type: "taskList", content: items });
+      continue;
+    }
+    if (/^[-*+]\s+(.+)$/u.test(line)) {
+      const items = [];
+      while (index < lines.length) {
+        const item = /^[-*+]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push({ type: "listItem", content: [markdownParagraphJson(item[1])] });
+        index += 1;
+      }
+      content.push({ type: "bulletList", content: items });
+      continue;
+    }
+    if (/^\d+[.)]\s+(.+)$/u.test(line)) {
+      const items = [];
+      let start = 1;
+      const startMatch = /^(\d+)/u.exec(line);
+      if (startMatch) start = Number.parseInt(startMatch[1], 10);
+      while (index < lines.length) {
+        const item = /^\d+[.)]\s+(.+)$/u.exec(lines[index]);
+        if (!item) break;
+        items.push({ type: "listItem", content: [markdownParagraphJson(item[1])] });
+        index += 1;
+      }
+      content.push({ type: "orderedList", attrs: { start, type: null, tight: true }, content: items });
+      continue;
+    }
+    if (line.startsWith("> ")) {
+      const quote = [];
+      while (index < lines.length && /^>\s?/u.test(lines[index])) {
+        quote.push(lines[index].replace(/^>\s?/u, ""));
+        index += 1;
+      }
+      content.push({
+        type: "blockquote",
+        content: [markdownParagraphJson(quote.join(" "))],
+      });
+      continue;
+    }
+    if (/^---+$|^\*\*\*+$|^___+$/.test(line)) {
+      content.push({ type: "horizontalRule" });
+      index += 1;
+      continue;
+    }
+    const paragraph = [];
+    while (index < lines.length && lines[index].trim()
+      && !/^(#{1,3}\s|[-*+]\s|^\d+[.)]\s|>\s|```|^\|.+\|$)/u.test(lines[index])) {
+      paragraph.push(lines[index].trim());
+      index += 1;
+    }
+    content.push(markdownParagraphJson(paragraph.join(" ")));
+  }
+  return content.length ? content : null;
+}
+
 function updateWordCount() {
   const characters = textEditor?.getText({ blockSeparator: "\n" }) || "";
   const text = characters.trim();
@@ -970,6 +1128,15 @@ textEditor = new Editor({
   editorProps: {
     scrollThreshold: { top: 70, bottom: 110, left: 12, right: 12 },
     scrollMargin: { top: 80, bottom: 130, left: 12, right: 12 },
+    handlePaste(view, event) {
+      if (event.clipboardData?.getData("text/html")) return false;
+      const text = event.clipboardData?.getData("text/plain") || "";
+      const content = markdownPasteToJson(text);
+      if (!content) return false;
+      event.preventDefault();
+      textEditor.chain().focus().insertContent(content).run();
+      return true;
+    },
     attributes: {
       class: "tiptap-content",
       role: "textbox",

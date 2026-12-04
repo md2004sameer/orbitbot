@@ -1,4 +1,4 @@
-export { Editor, createDocument, mergeAttributes, Node } from "@tiptap/core";
+export { Editor, createDocument, mergeAttributes, Node, Extension, markInputRule } from "@tiptap/core";
 export { StarterKit } from "@tiptap/starter-kit";
 export { Underline } from "@tiptap/extension-underline";
 export { Link } from "@tiptap/extension-link";

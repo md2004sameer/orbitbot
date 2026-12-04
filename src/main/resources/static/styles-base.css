@@ -1302,6 +1302,156 @@ button {
 .workspace-tools button { padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; font-size: 17px; }
 .workspace-tools button:hover { background: var(--surface-hover); color: var(--ink); }
 
+.onboarding-dialog {
+  position: relative;
+  width: min(520px, calc(100vw - 32px));
+  padding: 38px 36px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 24px 70px rgba(32, 36, 30, 0.22);
+  color: var(--ink);
+  text-align: left;
+}
+
+.onboarding-dialog::backdrop {
+  background: rgba(23, 25, 20, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.onboarding-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 22px;
+}
+
+.onboarding-progress {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 28px;
+}
+
+.onboarding-progress span {
+  width: 34px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--line);
+}
+
+.onboarding-progress span.active {
+  background: var(--accent);
+}
+
+.onboarding-step h2 {
+  margin: 5px 0 12px;
+  font-family: var(--serif);
+  font-size: clamp(32px, 6vw, 42px);
+  font-weight: 400;
+  letter-spacing: -1.2px;
+}
+
+.onboarding-step > p:not(.eyebrow) {
+  max-width: 420px;
+  margin: 0 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.onboarding-primary {
+  min-height: 44px;
+  justify-content: center;
+  padding-inline: 18px;
+}
+
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.onboarding-actions button,
+.onboarding-secondary {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.onboarding-actions button {
+  padding: 8px 12px;
+}
+
+.onboarding-skip {
+  margin-right: auto;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--muted) !important;
+}
+
+.onboarding-next {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: white !important;
+}
+
+.onboarding-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.onboarding-demo.formatted {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+.onboarding-demo-kicker {
+  color: var(--accent-dark);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.onboarding-demo strong {
+  font-family: var(--serif);
+  font-size: 21px;
+}
+
+.onboarding-demo label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.onboarding-secondary {
+  width: 100%;
+  color: var(--accent-dark);
+  font-weight: 700;
+}
+
 .guest-notice { margin: 12px 0 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; line-height: 1.6; }
 .guest-notice strong { color: var(--ink); font-weight: 600; }
 .guest-notice p { margin: 6px 0; color: var(--muted); }

@@ -516,6 +516,41 @@
           <button class="account-mode-toggle" id="account-mode-toggle" type="button">New here? Create an account</button>
           <button class="account-guest-continue" id="account-guest-continue" type="button">Continue as Guest</button>
         </dialog>
+        <dialog class="onboarding-dialog" id="onboarding-dialog" aria-labelledby="onboarding-title">
+          <div class="onboarding-progress" id="onboarding-progress" aria-label="Onboarding progress">
+            <span class="active"></span><span></span><span></span>
+          </div>
+          <button class="onboarding-close" id="onboarding-close" type="button" aria-label="Close onboarding">×</button>
+          <section class="onboarding-step active" data-onboarding-step="0">
+            <p class="eyebrow">Welcome to OrbitBot</p>
+            <h2 id="onboarding-title">A space for every thought</h2>
+            <p>Create a note and start writing. OrbitBot saves your work and keeps drafts recoverable.</p>
+            <button class="primary-button onboarding-primary" id="onboarding-create" type="button">Create your first note</button>
+          </section>
+          <section class="onboarding-step" data-onboarding-step="1" hidden>
+            <p class="eyebrow">Step 2 of 3</p>
+            <h2>Make it easy to scan</h2>
+            <p>Turn plain text into structured content with headings and checklists.</p>
+            <div class="onboarding-demo" id="onboarding-demo">
+              <span class="onboarding-demo-kicker">Project plan</span>
+              <strong>Launch checklist</strong>
+              <label><input type="checkbox" checked disabled /> Outline the idea</label>
+              <label><input type="checkbox" disabled /> Build the first draft</label>
+            </div>
+            <button class="onboarding-secondary" id="onboarding-format" type="button">Try the formatting</button>
+          </section>
+          <section class="onboarding-step" data-onboarding-step="2" hidden>
+            <p class="eyebrow">Step 3 of 3</p>
+            <h2>Write with OrbitBot AI</h2>
+            <p>Improve clarity, summarize a document, or generate a structured draft while you stay in control.</p>
+            <button class="primary-button onboarding-primary" id="onboarding-ai" type="button">Open OrbitBot AI</button>
+          </section>
+          <div class="onboarding-actions">
+            <button class="onboarding-back" id="onboarding-back" type="button" hidden>Back</button>
+            <button class="onboarding-skip" id="onboarding-skip" type="button">Skip tour</button>
+            <button class="onboarding-next" id="onboarding-next" type="button">Next</button>
+          </div>
+        </dialog>
         <div class="toast" id="toast" role="alert" aria-live="assertive"></div>
       </main>
       <aside class="document-outline-pane" id="document-outline-pane" aria-label="Document outline" hidden>

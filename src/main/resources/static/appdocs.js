@@ -555,3 +555,59 @@ workspaceNavigation = createWorkspaceNavigation({
 });
 await accountController.initialize();
 if (elements.workspaceError.hidden) workspaceNavigation.initialize();
+
+function initializeOnboarding() {
+  const dialog = document.querySelector("#onboarding-dialog");
+  if (!dialog || window.localStorage.getItem("orbitbot.onboarding.v1") === "complete") return;
+  if (documents.length > 0) return;
+
+  const steps = [...dialog.querySelectorAll("[data-onboarding-step]")];
+  const dots = [...dialog.querySelectorAll("#onboarding-progress span")];
+  const back = document.querySelector("#onboarding-back");
+  const next = document.querySelector("#onboarding-next");
+  let step = 0;
+
+  const complete = () => {
+    window.localStorage.setItem("orbitbot.onboarding.v1", "complete");
+    if (dialog.open) dialog.close();
+  };
+
+  const showStep = (nextStep) => {
+    step = Math.max(0, Math.min(steps.length - 1, nextStep));
+    steps.forEach((item, index) => {
+      item.hidden = index !== step;
+      item.classList.toggle("active", index === step);
+    });
+    dots.forEach((dot, index) => dot.classList.toggle("active", index <= step));
+    back.hidden = step === 0;
+    next.hidden = step === steps.length - 1;
+  };
+
+  back.addEventListener("click", () => showStep(step - 1));
+  next.addEventListener("click", () => showStep(step + 1));
+  document.querySelector("#onboarding-close").addEventListener("click", complete);
+  document.querySelector("#onboarding-skip").addEventListener("click", complete);
+  document.querySelector("#onboarding-create").addEventListener("click", () => {
+    complete();
+    void documentController.createDocument();
+  });
+  document.querySelector("#onboarding-format").addEventListener("click", (event) => {
+    document.querySelector("#onboarding-demo").classList.toggle("formatted");
+    const secondTask = document.querySelector("#onboarding-demo input:not(:checked)");
+    if (secondTask) secondTask.checked = true;
+    event.currentTarget.textContent = "Formatting applied";
+  });
+  document.querySelector("#onboarding-ai").addEventListener("click", () => {
+    complete();
+    aiAssistantController?.open("document");
+  });
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    complete();
+  });
+
+  showStep(0);
+  window.requestAnimationFrame(() => dialog.showModal());
+}
+
+if (elements.workspaceError.hidden) initializeOnboarding();

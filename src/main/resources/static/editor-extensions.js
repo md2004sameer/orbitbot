@@ -1,8 +1,46 @@
 import {
   mergeAttributes, Node, StarterKit, Underline, Link, TextStyle, Color,
   Highlight, Placeholder, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader,
-  Details, DetailsSummary, DetailsContent, Image,
+  Details, DetailsSummary, DetailsContent, Image, Extension, markInputRule,
 } from "./vendor/editor.js?v=34";
+
+const MarkdownShortcuts = Extension.create({
+  name: "orbitbotMarkdownShortcuts",
+  addInputRules() {
+    return [
+      markInputRule({
+        find: /\*\*([^*]+)\*\*$/u,
+        type: this.editor.schema.marks.bold,
+        getAttributes: (match) => match,
+      }),
+      markInputRule({
+        find: /__([^_]+)__$/u,
+        type: this.editor.schema.marks.bold,
+        getAttributes: (match) => match,
+      }),
+      markInputRule({
+        find: /(?<!\*)\*([^*]+)\*$/u,
+        type: this.editor.schema.marks.italic,
+        getAttributes: (match) => match,
+      }),
+      markInputRule({
+        find: /(?<!_)_([^_]+)_$/u,
+        type: this.editor.schema.marks.italic,
+        getAttributes: (match) => match,
+      }),
+      markInputRule({
+        find: /`([^`]+)`$/u,
+        type: this.editor.schema.marks.code,
+        getAttributes: (match) => match,
+      }),
+      markInputRule({
+        find: /~~([^~]+)~~$/u,
+        type: this.editor.schema.marks.strike,
+        getAttributes: (match) => match,
+      }),
+    ].filter((rule) => rule);
+  },
+});
 
 const Callout = Node.create({
   name: "callout",
@@ -63,6 +101,7 @@ const BodyImage = Image.extend({
 
 export function createEditorExtensions() {
   return [
+    MarkdownShortcuts,
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       link: false, underline: false,
