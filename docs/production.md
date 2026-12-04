@@ -1,4 +1,4 @@
-# Release to docs.orbitbot.in
+# Release to www.orbitbot.in
 
 The public domain currently responds through Render. The repository includes a Docker build and `render.yaml` with the `production` profile, database health checks, HTTPS session cookies and manual deployments. Apply these settings to the **existing** Render service. Check its service name before importing the Blueprint; creating a second service does not update the existing domain.
 
@@ -28,7 +28,7 @@ The current application rejects H2 outside the isolated test profile and validat
 
    Keep credentials in Render's environment settings. `PORT` comes from Render and is supported by the application. All normal profiles require PostgreSQL credentials and reject H2. Only isolated checks with the explicit `h2-test` profile can use H2; production rejects it regardless of additional profiles and enables Secure cookies. Use a separate database for local development.
 3. If the existing `orbitbot` schema has application tables but no `flyway_schema_history`, set `FLYWAY_BASELINE_ON_MIGRATE=true` **for the first upgraded startup only**, after the backup and rehearsal. Baseline version `0` runs every versioned migration. Remove the flag after a successful deployment. Leave it unset for an empty database or one already managed by Flyway. Do not change the baseline version or enable Hibernate schema updates.
-4. Configure `/api/documents/health` as the Render health check. It returns `200 OK` only when the database responds and `503` on a connection failure. Retain the custom domain `docs.orbitbot.in`; Render handles its TLS certificate.
+4. Configure `/api/documents/health` as the Render health check. It returns `200 OK` only when the database responds and `503` on a connection failure. Retain the custom domain `www.orbitbot.in`; Render handles its TLS certificate.
 
 The migrations add missing legacy organization columns, convert PostgreSQL large-object note bodies to UTF-8 text, create workspaces/preferences/history, and install JDBC session tables. Original large objects are retained for recovery. Documents with no account or guest owner remain private and unassigned. Existing sessions from the old in-memory implementation cannot survive this first upgrade; subsequent sessions persist across restarts. Do not clear browser cookies during the upgrade. Register and sync important guest notes before upgrading the old server.
 
@@ -48,7 +48,7 @@ The persistence check starts and stops an isolated server twice, using a tempora
 
 The GitHub Actions workflow repeats the checks with H2 and PostgreSQL and builds the Docker image. The Docker build regenerates the editor bundle from the lockfile and runs backend tests before packaging. Automatic deployments are disabled in the supplied Blueprint; deploy the verified commit through the existing Render service.
 
-After deployment, check `https://docs.orbitbot.in/api/documents/health`, create and reload a note in a test account, confirm history and Archive restoration, and restart the service to confirm the account remains signed in. Check the deployment logs for completed migrations. Remove the one-time baseline flag if it was used.
+After deployment, check `https://www.orbitbot.in/api/documents/health`, create and reload a note in a test account, confirm history and Archive restoration, and restart the service to confirm the account remains signed in. Check the deployment logs for completed migrations. Remove the one-time baseline flag if it was used.
 
 The current schema upgrade is additive but changes the document content mapping. Rolling the old binary back against the upgraded database is unsafe. Roll back the application and restore the pre-upgrade database backup together during a maintenance window if required.
 

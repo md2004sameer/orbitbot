@@ -27,7 +27,7 @@ Browser document drafts and preference caches support recovery and pending synch
 
 ## Production
 
-The deployment target is `https://docs.orbitbot.in` on Render. See the [production release and database upgrade guide](docs/production.md). Keep the production profile on the HTTPS host; use the default profile on HTTP localhost.
+The deployment target is `https://www.orbitbot.in` on Render. See the [production release and database upgrade guide](docs/production.md). Keep the production profile on the HTTPS host; use the default profile on HTTP localhost.
 
 The Render and Compose service definitions use the existing `orbitbot` service name. Existing notes, sessions, and local recovery copies still use their original storage identifiers.
 

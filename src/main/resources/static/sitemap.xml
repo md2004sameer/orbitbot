@@ -1,6 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://docs.orbitbot.in/</loc>
+    <loc>https://www.orbitbot.in/</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/landing.html</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/features/ai-editor.html</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/features/notes.html</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/features/rich-text-editor.html</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/alternatives/notion.html</loc>
+  </url>
+  <url>
+    <loc>https://www.orbitbot.in/privacy.html</loc>
+  </url>
   </url>
 </urlset>
