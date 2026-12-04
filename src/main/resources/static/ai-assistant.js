@@ -49,6 +49,75 @@ function markdownInline(schema, value) {
   return content.filter((node) => node.isText ? node.text.length > 0 : node.type.name === "image");
 }
 
+function markdownNodeAttributes(node) {
+  const attributes = {};
+  if (node.type === "heading" && Number.isInteger(node.attrs?.level)) {
+    attributes.level = node.attrs.level;
+  } else if (node.type === "taskItem" && typeof node.attrs?.checked === "boolean") {
+    attributes.checked = node.attrs.checked;
+  } else if (node.type === "orderedList" && Number.isInteger(node.attrs?.start)) {
+    attributes.start = node.attrs.start;
+  } else if (node.type === "codeBlock" && typeof node.attrs?.language === "string") {
+    attributes.language = node.attrs.language.slice(0, 40);
+  } else if (node.type === "details" && typeof node.attrs?.open === "boolean") {
+    attributes.open = node.attrs.open;
+  } else if (node.type === "image" && typeof node.attrs?.alt === "string") {
+    attributes.alt = node.attrs.alt.slice(0, 60);
+  }
+  return attributes;
+}
+
+function summarizeStructure(node, budget) {
+  if (budget.remaining <= 0) return null;
+  budget.remaining -= 1;
+  if (node.type === "text") {
+    const marks = [...new Set((node.marks || []).map((mark) => mark.type))];
+    const text = node.text.slice(0, 90);
+    return {
+      type: "text",
+      text,
+      ...(marks.length ? { marks } : {}),
+      ...(node.text.length > text.length ? { truncated: true } : {}),
+    };
+  }
+
+  const summary = { type: node.type };
+  const attrs = markdownNodeAttributes(node);
+  if (Object.keys(attrs).length) summary.attrs = attrs;
+  if (node.content?.length) {
+    summary.content = [];
+    for (const child of node.content) {
+      const childSummary = summarizeStructure(child, budget);
+      if (childSummary) summary.content.push(childSummary);
+      if (budget.remaining <= 0) {
+        summary.truncated = true;
+        break;
+      }
+    }
+  }
+  return summary;
+}
+
+function editorStructure(doc, range) {
+  const budget = { remaining: 100 };
+  const document = summarizeStructure(doc.toJSON(), budget);
+  const selectionPath = (position) => {
+    const $position = doc.resolve(position);
+    return Array.from({ length: $position.depth + 1 }, (_, depth) => {
+      const node = $position.node(depth);
+      return { type: node.type.name, attrs: markdownNodeAttributes(node.toJSON()) };
+    });
+  };
+  const structure = {
+    document,
+    selection: range ? {
+      from: selectionPath(range.from),
+      to: selectionPath(range.to),
+    } : null,
+  };
+  return JSON.stringify(structure);
+}
+
 function parseMarkdown(schema, markdown) {
   const value = markdown.replace(/\r\n?/gu, "\n").trim();
   const hasBlocks = /^(#{1,3}\s|[-*]\s+\[[ xX]\]\s|[-*+]\s+|>\s|\d+[.)]\s+|```|<details|\|.+\|)/mu.test(value);
@@ -168,9 +237,8 @@ function parseMarkdown(schema, markdown) {
     paragraph();
   }
 
-  const nodes = blocks.map((node) => {
-    try { return schema.nodeFromJSON(node.toJSON()); } catch { return null; }
-  }).filter(Boolean);
+  const nodes = blocks.map((node) => schema.nodeFromJSON(node.toJSON()));
+  schema.topNodeType.create(null, nodes).check();
   return { nodes, hasBlocks };
 }
 
@@ -296,6 +364,16 @@ function replaceText(transaction, { range: { from, to }, replacement }) {
   transaction.replaceWith(from, to, content);
 }
 
+function countTaskItems(nodes) {
+  let count = 0;
+  for (const node of nodes) {
+    node.descendants((child) => {
+      if (child.type.name === "taskItem") count += 1;
+    });
+  }
+  return count;
+}
+
 function renderMarkdownText(container, value, schema) {
   const { nodes } = parseMarkdown(schema, value);
   for (const node of nodes) renderMarkdownNode(container, node);
@@ -319,6 +397,7 @@ export function createAiAssistant({
   const form = elements.aiAssistantForm;
   const submit = elements.aiAssistantSubmit;
   const status = elements.aiAssistantStatus;
+  const checklistAction = panel.querySelector("#ai-checklist-action");
   const usageStatus = panel.querySelector("#ai-assistant-usage");
   const welcome = elements.aiAssistantWelcome;
   const messageHistory = new Map();
@@ -396,6 +475,7 @@ export function createAiAssistant({
         : scope === "cursor"
           ? "Writing at the cursor"
         : "Using this document";
+    checklistAction.hidden = scope !== "selected" || !range || range.from >= range.to;
   }
 
   function open(nextScope = "document", text = "", range = null, instruction = "") {
@@ -500,9 +580,11 @@ export function createAiAssistant({
     for (const change of changes) {
       const replacement = change.replacement.replace(/\r\n?/gu, "\n");
       if (change.anchor === replacement || replacement.includes("\ufffc")) continue;
+      const parsed = parseMarkdown(editor.state.doc.type.schema, replacement);
       const range = exactRangeFor(change, requestScope, requestSelection);
       if (!range || proposed.some((entry) => overlaps(entry.range, range))) continue;
-      proposed.push({ ...change, replacement, range, id: ++nextChangeId });
+      const kind = parsed.hasBlocks || change.kind === "structure" ? "structure" : "content";
+      proposed.push({ ...change, kind, replacement, range, id: ++nextChangeId });
     }
     if (proposed.length) {
       const remaining = review.current().changes.filter((entry) =>
@@ -545,6 +627,9 @@ export function createAiAssistant({
       const summary = document.createElement("p");
       summary.className = "ai-review-summary";
       summary.textContent = change.summary || "Suggested edit";
+      const kind = document.createElement("span");
+      kind.className = "ai-review-kind";
+      kind.textContent = change.kind === "structure" ? "Structural formatting" : "Content edit";
       const removed = document.createElement("div");
       removed.className = "ai-review-removed";
       removed.textContent = change.anchor || "Add at selection";
@@ -562,7 +647,7 @@ export function createAiAssistant({
       reject.textContent = "Reject";
       reject.addEventListener("click", () => rejectChanges([change.id]));
       controls.append(accept, reject);
-      card.append(summary, removed, inserted, controls);
+      card.append(kind, summary, removed, inserted, controls);
       proposals.append(card);
     }
     messages.scrollTop = messages.scrollHeight;
@@ -589,7 +674,16 @@ export function createAiAssistant({
     }
 
     const transaction = closeHistory(state.tr);
-    for (const change of changes) replaceText(transaction, change);
+    try {
+      for (const change of changes) replaceText(transaction, change);
+      transaction.doc.check();
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      showToast("This structured edit doesn't fit the editor. No changes were applied.");
+      return;
+    }
+    const taskCount = changes.reduce((total, change) =>
+      total + countTaskItems(parseMarkdown(state.doc.type.schema, change.replacement).nodes), 0);
     const position = transaction.mapping.map(changes.at(-1).range.to, 1);
     if (inline) transaction.setSelection(TextSelection.near(transaction.doc.resolve(position))).scrollIntoView();
     editor.view.dispatch(review.update(transaction, {
@@ -597,9 +691,55 @@ export function createAiAssistant({
       undo: { position, id: ++nextChangeId },
     }));
     editor.view.dispatch(closeHistory(editor.state.tr));
-    editStatus.textContent = "Edit applied. Undo is available in the document.";
+    const feedback = taskCount
+      ? `Converted ${taskCount} ${taskCount === 1 ? "item" : "items"} into a checklist.`
+      : "Edit applied.";
+    editStatus.textContent = `${feedback} Undo is available in the document.`;
     if (inline) editor.view.focus();
-    else appendMessage("assistant", "Edit applied. Use Undo in the document to revert it.");
+    else appendMessage("assistant", `${feedback} Use Undo in the document to revert it.`);
+  }
+
+  function convertSelectionToChecklist() {
+    if (contextDocumentId !== activeDocumentId()) return;
+    const range = selectionRange;
+    const originalDoc = scopeDocument;
+    const currentSelection = editor.state.selection;
+    if (scope !== "selected" || !range || !originalDoc?.eq(editor.state.doc)
+        || currentSelection.from !== range.from || currentSelection.to !== range.to) {
+      showToast("Select the paragraphs you want to turn into a checklist.");
+      return;
+    }
+
+    let itemCount = 0;
+    let supported = true;
+    originalDoc.nodesBetween(range.from, range.to, (node, position) => {
+      if (!node.isTextblock) return;
+      itemCount += 1;
+      const $position = originalDoc.resolve(position + 1);
+      const parent = $position.node($position.depth - 1);
+      if (node.type.name !== "paragraph" || parent.type.name !== "doc") supported = false;
+    });
+    if (!supported || itemCount === 0) {
+      showToast("Select one or more plain-text paragraphs to make a checklist.");
+      return;
+    }
+
+    const changed = editor.chain().focus()
+      .command(({ tr }) => {
+        tr.setSelection(currentSelection);
+        return true;
+      })
+      .toggleTaskList()
+      .run();
+    if (!changed) {
+      showToast("Couldn't convert the selection into a checklist.");
+      return;
+    }
+
+    const feedback = `Converted ${itemCount} ${itemCount === 1 ? "item" : "items"} into a checklist.`;
+    editStatus.textContent = feedback;
+    setScope("document");
+    showToast(feedback);
   }
 
   function acceptAllChanges() {
@@ -679,6 +819,7 @@ export function createAiAssistant({
           body: JSON.stringify({
             instruction,
             selectedText: ["document", "cursor"].includes(requestScope) ? null : requestText,
+            structure: editorStructure(startingDoc, requestSelection),
             scope: requestScope,
             revision: currentDocument.revision,
             conversation,
@@ -734,6 +875,7 @@ export function createAiAssistant({
   for (const button of elements.toolbar.querySelectorAll("[data-ai-edit]")) {
     button.addEventListener("click", () => runSelectionEdit(selectionInstructions[button.dataset.aiEdit]));
   }
+  checklistAction.addEventListener("click", convertSelectionToChecklist);
   tone.addEventListener("change", () => {
     const value = tone.value;
     tone.value = "";

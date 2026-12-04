@@ -324,7 +324,7 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        answer: '## Done\n\nI made **the sentence** more polished.',
+        answer: '## Done\n\nI made **the sentence** more polished.\n\n- [ ] First\n- [x] Second',
         revision: entry.revision,
         usage: { remainingRequests: 4, dailyRequestLimit: 5, resetsAt: new Date(Date.now() + 3600000).toISOString() },
         changes: [{
@@ -342,6 +342,9 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
   await expect(page.locator('#ai-assistant-messages')).toContainText('I made the sentence more polished.');
   await expect(page.locator('.ai-message-body h2')).toHaveText('Done');
   await expect(page.locator('.ai-message-body strong')).toHaveText('the sentence');
+  const chatTaskList = page.locator('.ai-message-body ul.ai-markdown-task-list');
+  await expect(chatTaskList.locator('li')).toHaveCount(2);
+  expect(await chatTaskList.locator('li').first().evaluate((item) => getComputedStyle(item).display)).toBe('flex');
   await expect(page.locator('#ai-assistant-usage')).toContainText('4 of 5 daily AI requests remaining');
   expect(requestBody.conversation).toEqual([]);
   await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
@@ -388,6 +391,64 @@ test('structured inline edits preserve text outside the selected range', async (
   await expect(page.locator('.tiptap-content')).toContainText('after.');
   await expect(page.locator('.tiptap-content')).not.toContainText('Middle');
   await saved(page);
+});
+
+test('AI structural edits create one native checklist and report converted item count', async ({ page }) => {
+  await note(page, '<p>One<br>Two<br>Three</p>');
+  const paragraph = page.locator('.tiptap-content p');
+  let requestBody;
+  await page.route('**/api/documents/*/ai', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({ json: {
+      changes: [{
+        kind: 'structure',
+        anchor: 'One\nTwo\nThree',
+        replacement: '- [ ] One\n- [x] Two\n- [ ] Three',
+        summary: 'Align the checklist items',
+      }],
+    } });
+  });
+
+  await paragraph.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.locator('#formatting-toolbar').getByRole('button', { name: 'Improve', exact: true }).click();
+  const review = page.locator('.ai-inline-review');
+  await expect(review).toBeVisible();
+  await expect(page.locator('.ai-review-kind')).toHaveText('Structural formatting');
+  const structure = JSON.parse(requestBody.structure);
+  expect(structure.document.type).toBe('doc');
+  expect(structure.document.content[0].type).toBe('paragraph');
+  expect(structure.document.content[0].content[0].text).toBe('One');
+  expect(requestBody.structure.length).toBeLessThan(24000);
+  await review.getByRole('button', { name: 'Accept', exact: true }).click();
+
+  const lists = page.locator('.tiptap-content ul[data-type="taskList"]');
+  await expect(lists).toHaveCount(1);
+  await expect(lists.locator('li')).toHaveCount(3);
+  await expect(lists.locator('input[type="checkbox"]').nth(1)).toBeChecked();
+  await expect(page.locator('#ai-edit-status')).toContainText('Converted 3 items into a checklist.');
+});
+
+test('AI checklist action converts selected paragraphs without an AI request', async ({ page }) => {
+  await note(page, '<p>First item</p><p>Second item</p><p>Third item</p>');
+  let aiRequests = 0;
+  await page.route('**/api/documents/*/ai', async (route) => {
+    aiRequests += 1;
+    await route.fulfill({ json: {} });
+  });
+  const editor = page.locator('.tiptap-content');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.locator('#formatting-toolbar').getByRole('button', { name: 'Ask AI', exact: true }).click();
+  const checklistAction = page.getByRole('button', { name: 'Make checklist', exact: true });
+  await expect(checklistAction).toBeVisible();
+  await checklistAction.click();
+
+  const lists = editor.locator('ul[data-type="taskList"]');
+  await expect(lists).toHaveCount(1);
+  await expect(lists.locator('li')).toHaveCount(3);
+  await expect(page.locator('#ai-edit-status')).toHaveText('Converted 3 items into a checklist.');
+  expect(aiRequests).toBe(0);
 });
 
 test('selection actions review edits inline and undo keeps earlier typing', async ({ page }) => {

@@ -39,9 +39,9 @@ public class AiUsageService {
     }
 
     public Answer respond(DocumentOwner owner, String address, UUID idempotencyKey, String documentId,
-            String title, String documentText, String selectedText, String scope, String instruction,
+            String title, String documentText, String documentStructure, String selectedText, String scope, String instruction,
             List<ConversationMessage> conversation) {
-        var prepared = provider.prepare(title, documentText, selectedText, scope, instruction, conversation,
+        var prepared = provider.prepare(title, documentText, documentStructure, selectedText, scope, instruction, conversation,
                 properties.maxOutputTokens());
         Subject subject = subjectFor(owner);
         String guestIpId = owner.guestId() == null ? null : hashAddress(address);

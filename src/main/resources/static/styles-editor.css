@@ -1081,6 +1081,24 @@ kbd {
   white-space: nowrap;
 }
 
+.ai-checklist-action {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--block-surface);
+  color: var(--editor-body);
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.ai-checklist-action:hover,
+.ai-checklist-action:focus-visible {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
 .ai-assistant-status {
   display: inline-flex;
   align-items: center;
@@ -1229,6 +1247,27 @@ kbd {
   padding-left: 18px;
 }
 
+.ai-message-body ul.ai-markdown-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.ai-message-body ul.ai-markdown-task-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.ai-message-body ul.ai-markdown-task-list input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+}
+
+.ai-message-body ul.ai-markdown-task-list p {
+  margin: 0;
+}
+
 .ai-assistant-proposals {
   padding: 0 0 8px;
 }
@@ -1298,6 +1337,16 @@ kbd {
   color: var(--ink);
   font-size: 10px;
   font-weight: 650;
+}
+
+.ai-review-kind {
+  display: inline-block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
 }
 
 .ai-review-removed,

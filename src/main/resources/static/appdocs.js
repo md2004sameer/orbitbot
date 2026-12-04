@@ -14,7 +14,7 @@ import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=34";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=31";
-import { createAiAssistant } from "./ai-assistant.js?v=36";
+import { createAiAssistant } from "./ai-assistant.js?v=37";
 
 const elements = {
   list: document.querySelector("#document-list"),

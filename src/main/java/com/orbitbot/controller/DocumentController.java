@@ -182,6 +182,7 @@ public class DocumentController {
                 owner, servletRequest.getRemoteAddr(), idempotencyKey, id,
                 document.getTitle(),
                 documentText,
+                request.structure(),
                 request.selectedText(),
                 scope,
                 request.instruction(),
@@ -201,7 +202,7 @@ public class DocumentController {
                     }
                     return countOccurrences(editableText, change.anchor()) == 1;
                 })
-                .map(change -> new AiEditResponse(change.anchor(), change.replacement(), change.summary()))
+                .map(change -> new AiEditResponse(change.kind(), change.anchor(), change.replacement(), change.summary()))
                 .toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new AiResponse(result.answer(), changes, document.getRevision(), answer.usage()));
@@ -321,6 +322,7 @@ public class DocumentController {
     public record AiRequest(
             @NotBlank @Size(max=4000) String instruction,
             @Size(max=10000) String selectedText,
+            @Size(max=24000) String structure,
             @Pattern(regexp="selected|section|document|cursor") String scope,
             @NotNull @Min(1) Long revision,
             @Size(max=8) List<@Valid AiConversationMessage> conversation) {
@@ -333,7 +335,7 @@ public class DocumentController {
     public record AiConversationMessage(
             @Pattern(regexp="user|assistant") String role,
             @NotBlank @Size(max=4000) String content) {}
-    public record AiEditResponse(String anchor, String replacement, String summary) {}
+    public record AiEditResponse(String kind, String anchor, String replacement, String summary) {}
     public record AiResponse(String answer, List<AiEditResponse> changes, long revision, AiUsageResponse usage) {}
     public record AiQuotaError(String code, String message) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
