@@ -92,6 +92,11 @@ public class DeepSeekAiService {
                 #/##/### headings, - [ ] and - [x] task lists, -/* bulleted lists,
                 1. numbered lists, fenced ```language code blocks, blockquotes, tables, and HTTPS Markdown images.
                 Do not use raw HTML. Keep tables compact and use one separator row.
+                For smart-formatting instructions, classify unstructured text and improve hierarchy without
+                adding, removing, or changing facts. Use headings only for genuine sections, checklists for
+                actionable items, tables for repeated fields or comparisons, code blocks for code, and
+                blockquotes only for genuine quotations or emphasized statements. Prefer fewer, clearer blocks
+                and preserve existing document meaning.
                 """;
 
         ObjectNode requestBody = objectMapper.createObjectNode();

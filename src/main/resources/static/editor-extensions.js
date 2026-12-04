@@ -7,38 +7,36 @@ import {
 const MarkdownShortcuts = Extension.create({
   name: "orbitbotMarkdownShortcuts",
   addInputRules() {
-    return [
-      markInputRule({
+    const rules = [];
+    if (this.editor.schema.marks.bold) rules.push(markInputRule({
         find: /\*\*([^*]+)\*\*$/u,
         type: this.editor.schema.marks.bold,
         getAttributes: (match) => match,
-      }),
-      markInputRule({
+      }), markInputRule({
         find: /__([^_]+)__$/u,
         type: this.editor.schema.marks.bold,
         getAttributes: (match) => match,
-      }),
-      markInputRule({
+      }));
+    if (this.editor.schema.marks.italic) rules.push(markInputRule({
         find: /(?<!\*)\*([^*]+)\*$/u,
         type: this.editor.schema.marks.italic,
         getAttributes: (match) => match,
-      }),
-      markInputRule({
+      }), markInputRule({
         find: /(?<!_)_([^_]+)_$/u,
         type: this.editor.schema.marks.italic,
         getAttributes: (match) => match,
-      }),
-      markInputRule({
+      }));
+    if (this.editor.schema.marks.code) rules.push(markInputRule({
         find: /`([^`]+)`$/u,
         type: this.editor.schema.marks.code,
         getAttributes: (match) => match,
-      }),
-      markInputRule({
+      }));
+    if (this.editor.schema.marks.strike) rules.push(markInputRule({
         find: /~~([^~]+)~~$/u,
         type: this.editor.schema.marks.strike,
         getAttributes: (match) => match,
-      }),
-    ].filter((rule) => rule);
+      }));
+    return rules;
   },
 });
 
