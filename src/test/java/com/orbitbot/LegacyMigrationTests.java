@@ -41,7 +41,7 @@ class LegacyMigrationTests {
         var flyway = Flyway.configure().dataSource(url, username, password).locations("classpath:db/migration/" + (postgres ? "postgresql" : "h2"))
                 .defaultSchema(schema).schemas(schema).placeholders(Map.of("appSchema", schema))
                 .baselineOnMigrate(true).baselineVersion("0").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         try (var connection = DriverManager.getConnection(url, username, password); var sql = connection.createStatement()) {

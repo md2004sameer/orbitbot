@@ -27,7 +27,8 @@ class DeepSeekAiServiceTests {
         server.createContext("/chat/completions", exchange -> {
             received.set(objectMapper.readTree(exchange.getRequestBody()));
             byte[] body = """
-                    {"choices":[{"message":{"content":"{\\"answer\\":\\"Here is the edit.\\",\\"changes\\":[{\\"anchor\\":\\"draft\\",\\"replacement\\":\\"polished\\",\\"summary\\":\\"Improve tone\\"}]}"}}]}
+                    {"choices":[{"message":{"content":"{\\"answer\\":\\"Here is the edit.\\",\\"changes\\":[{\\"anchor\\":\\"draft\\",\\"replacement\\":\\"polished\\",\\"summary\\":\\"Improve tone\\"}]}"}}],
+                     "usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}
                     """.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -40,14 +41,19 @@ class DeepSeekAiServiceTests {
             DeepSeekAiService service = new DeepSeekAiService(
                     "test-key", "deepseek-chat",
                     "http://127.0.0.1:" + server.getAddress().getPort(), 10);
-            DeepSeekAiService.AiResult result = service.respond(
+            var request = service.prepare(
                     "Notes", "draft", "draft", "selected", "Rewrite professionally",
                     List.of(new DeepSeekAiService.ConversationMessage("user", "What does this say?"),
-                            new DeepSeekAiService.ConversationMessage("assistant", "It is a draft.")));
+                            new DeepSeekAiService.ConversationMessage("assistant", "It is a draft.")), 2048);
+            DeepSeekAiService.AiResult result = service.respond(request);
 
             assertEquals("Here is the edit.", result.answer());
             assertEquals(1, result.changes().size());
             assertEquals("polished", result.changes().getFirst().replacement());
+            assertEquals(100, result.usage().inputTokens());
+            assertEquals(20, result.usage().outputTokens());
+            assertEquals(120, result.usage().totalTokens());
+            assertEquals(2048, received.get().path("max_tokens").asInt());
 
             JsonNode messages = received.get().path("messages");
             assertTrue(messages.get(1).path("content").asText().contains("draft"));
@@ -68,6 +74,6 @@ class DeepSeekAiServiceTests {
         DeepSeekAiService service = new DeepSeekAiService("", "deepseek-chat", "https://api.deepseek.com", 10);
         org.junit.jupiter.api.Assertions.assertThrows(
                 DeepSeekAiService.AiUnavailableException.class,
-                () -> service.respond("Notes", "", null, "document", "Help me", List.of()));
+                () -> service.prepare("Notes", "", null, "document", "Help me", List.of(), 2048));
     }
 }

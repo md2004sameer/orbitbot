@@ -201,15 +201,19 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
 
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
+      let code;
       if (body) {
         try {
-          message = JSON.parse(body).message || message;
+          const details = JSON.parse(body);
+          message = details?.message || message;
+          code = details?.code;
         } catch {
           message = body;
         }
       }
       const error = new Error(message);
       error.status = response.status;
+      error.code = code;
       throw error;
     }
 

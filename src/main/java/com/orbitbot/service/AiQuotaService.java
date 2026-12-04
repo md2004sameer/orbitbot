@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.orbitbot.config.AiQuotaProperties;
@@ -39,7 +40,7 @@ public class AiQuotaService {
         this.logs = logs;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AiUsageLog reserve(Subject subject, String guestIpId, UUID requestId,
             String documentId, String model, int estimatedInputTokens) {
         if (estimatedInputTokens > properties.maxInputTokens()) {
@@ -55,7 +56,8 @@ public class AiQuotaService {
             throw new AiQuotaExceededException(DUPLICATE_REQUEST, "This AI request was already submitted.", null);
         }
 
-        for (Subject limited : subjects(subject, guestIpId)) {
+        List<Subject> limitedSubjects = subjects(subject, guestIpId);
+        for (Subject limited : limitedSubjects) {
             checkLimits(limited, reservedTokens, now);
         }
         AiDailyUsage global = dailyUsage.find(AiDailyUsage.GLOBAL, now.toLocalDate());
@@ -66,7 +68,7 @@ public class AiQuotaService {
 
         AiUsageLog reservation = new AiUsageLog(requestId, subject, guestIpId, documentId, model,
                 now.toLocalDate(), reservedTokens, reservedCost, now, now.plusMinutes(RESERVATION_LEASE_MINUTES));
-        for (Subject limited : subjects(subject, guestIpId)) {
+        for (Subject limited : limitedSubjects) {
             dailyUsage.reserve(limited, reservation.usageDate(), now, reservedTokens, BigDecimal.ZERO);
         }
         dailyUsage.reserve(AiDailyUsage.GLOBAL, reservation.usageDate(), now, reservedTokens, reservedCost);
@@ -98,7 +100,7 @@ public class AiQuotaService {
         }
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void complete(AiUsageLog reservation, Status status, AiTokenUsage usage, boolean releaseActiveSlot) {
         dailyUsage.lockQuotas();
         if (status == Status.UNKNOWN) {

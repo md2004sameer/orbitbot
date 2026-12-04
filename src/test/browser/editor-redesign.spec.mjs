@@ -300,6 +300,7 @@ test('AI Assistant opens from the writing dock and supports selected text', asyn
   await expect(page.locator('#ai-assistant-panel')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message OrbitBot AI' })).toBeVisible();
   await expect(page.locator('#ai-assistant-context')).toContainText('this document');
+  await expect(page.locator('#ai-assistant-usage')).toHaveText('5 of 5 daily AI requests remaining · Resets at 00:00 UTC');
   await page.keyboard.press('Escape');
   await expect(page.locator('#ai-assistant-panel')).toBeHidden();
 
@@ -318,12 +319,14 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
   let requestBody;
   await page.route('**/api/documents/*/ai', async (route) => {
     requestBody = route.request().postDataJSON();
+    expect(route.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         answer: 'I made the sentence more polished.',
         revision: entry.revision,
+        usage: { remainingRequests: 4, dailyRequestLimit: 5, resetsAt: new Date(Date.now() + 3600000).toISOString() },
         changes: [{
           anchor: 'Improve this sentence.',
           replacement: 'Please refine this sentence.',
@@ -337,6 +340,7 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
   await page.locator('#ai-assistant-input').fill('Rewrite this sentence more naturally.');
   await page.locator('#ai-assistant-input').press('Enter');
   await expect(page.locator('#ai-assistant-messages')).toContainText('I made the sentence more polished.');
+  await expect(page.locator('#ai-assistant-usage')).toContainText('4 of 5 daily AI requests remaining');
   expect(requestBody.conversation).toEqual([]);
   await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
   await page.locator('#ai-assistant-close').click();

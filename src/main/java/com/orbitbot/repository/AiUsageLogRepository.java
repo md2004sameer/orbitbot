@@ -19,7 +19,7 @@ public class AiUsageLogRepository {
     private final JdbcTemplate jdbc;
     private final String table;
 
-    public AiUsageLogRepository(JdbcTemplate jdbc, @Value("${DATABASE_SCHEMA:squareone}") String schema) {
+    public AiUsageLogRepository(JdbcTemplate jdbc, @Value("${spring.flyway.default-schema}") String schema) {
         this.jdbc = jdbc;
         this.table = schema + ".ai_usage_logs";
     }

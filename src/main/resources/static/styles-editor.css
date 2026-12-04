@@ -1038,22 +1038,6 @@ kbd {
   text-transform: uppercase;
 }
 
-.ai-assistant-mark,
-.ai-message-avatar {
-  display: grid;
-  width: 21px;
-  height: 21px;
-  flex: none;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-family: var(--serif);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0;
-}
-
 .ai-assistant-header > button {
   display: grid;
   width: 32px;
@@ -1109,6 +1093,14 @@ kbd {
   border-radius: 50%;
   background: #84937d;
   content: "";
+}
+
+.ai-assistant-usage {
+  flex: none;
+  margin: 8px 20px 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .ai-assistant.is-working .ai-assistant-status::before {
@@ -1217,10 +1209,6 @@ kbd {
   background: var(--block-surface);
   color: var(--ink);
   white-space: pre-wrap;
-}
-
-.ai-message-assistant .ai-message-avatar {
-  margin-top: 2px;
 }
 
 .ai-message-body {

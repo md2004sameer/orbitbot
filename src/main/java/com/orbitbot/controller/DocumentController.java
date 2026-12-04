@@ -3,8 +3,12 @@ package com.orbitbot.controller;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -26,16 +30,20 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.orbitbot.model.Document;
+import com.orbitbot.dto.AiUsageResponse;
+import com.orbitbot.exception.AiQuotaExceededException;
 import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.security.GuestSessionService;
 import com.orbitbot.service.DocumentOwner;
 import com.orbitbot.service.DocumentExportService;
 import com.orbitbot.service.DocumentService;
 import com.orbitbot.service.DeepSeekAiService;
+import com.orbitbot.service.AiUsageService;
 import com.orbitbot.util.DocumentContentText;
 import com.orbitbot.service.WhatsAppShareService;
 
@@ -48,7 +56,7 @@ public class DocumentController {
     private final WhatsAppShareService whatsAppShareService;
     private final GuestSessionService guestSessionService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
-    private final DeepSeekAiService aiService;
+    private final AiUsageService aiService;
 
     public DocumentController(
             DocumentService documentService,
@@ -56,7 +64,7 @@ public class DocumentController {
             WhatsAppShareService whatsAppShareService,
             GuestSessionService guestSessionService,
             org.springframework.jdbc.core.JdbcTemplate jdbc,
-            DeepSeekAiService aiService) {
+            AiUsageService aiService) {
         this.documentService = documentService;
         this.documentExportService = documentExportService;
         this.whatsAppShareService = whatsAppShareService;
@@ -153,8 +161,10 @@ public class DocumentController {
     public ResponseEntity<AiResponse> askAi(
             @PathVariable String id,
             @Valid @RequestBody AiRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
             @AuthenticationPrincipal AppUserDetails principal,
-            HttpSession session) {
+            HttpSession session,
+            HttpServletRequest servletRequest) {
         DocumentOwner owner = resolveOwner(principal, session);
         Document document = documentService.getDocument(id, owner);
         if (request.revision() != null && document.getRevision() != request.revision()) {
@@ -168,7 +178,8 @@ public class DocumentController {
                 && (request.selectedText() == null || request.selectedText().isBlank())) {
             return ResponseEntity.badRequest().build();
         }
-        DeepSeekAiService.AiResult result = aiService.respond(
+        AiUsageService.Answer answer = aiService.respond(
+                owner, servletRequest.getRemoteAddr(), idempotencyKey, id,
                 document.getTitle(),
                 documentText,
                 request.selectedText(),
@@ -177,6 +188,7 @@ public class DocumentController {
                 request.conversation().stream()
                         .map(message -> new DeepSeekAiService.ConversationMessage(message.role(), message.content()))
                         .toList());
+        DeepSeekAiService.AiResult result = answer.result();
         Document latest = documentService.getDocument(id, owner);
         if (latest.getRevision() != document.getRevision()) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
@@ -191,7 +203,8 @@ public class DocumentController {
                 })
                 .map(change -> new AiEditResponse(change.anchor(), change.replacement(), change.summary()))
                 .toList();
-        return ResponseEntity.ok(new AiResponse(result.answer(), changes, document.getRevision()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new AiResponse(result.answer(), changes, document.getRevision(), answer.usage()));
     }
 
     @PutMapping("/{id}/organization")
@@ -281,6 +294,21 @@ public class DocumentController {
                 .body(Map.of("message", exception.getMessage()));
     }
 
+    @ExceptionHandler(AiQuotaExceededException.class)
+    public ResponseEntity<AiQuotaError> handleAiQuota(AiQuotaExceededException exception) {
+        HttpStatus status = switch (exception.reason()) {
+            case INPUT_TOO_LARGE -> HttpStatus.BAD_REQUEST;
+            case DUPLICATE_REQUEST -> HttpStatus.CONFLICT;
+            default -> HttpStatus.TOO_MANY_REQUESTS;
+        };
+        var response = ResponseEntity.status(status).cacheControl(CacheControl.noStore());
+        if (exception.retryAt() != null) {
+            long seconds = Duration.between(Instant.now(), exception.retryAt().toInstant()).toSeconds() + 1;
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1, seconds)));
+        }
+        return response.body(new AiQuotaError(exception.reason().name(), exception.getMessage()));
+    }
+
     public record CreateRequest(@Size(max=160) String title, @Size(max=5000000) String content,
             Map<String,Object> contentJson, @Size(max=36) String workspaceId) {}
     public record DocumentRequest(@NotNull @Size(max=160) String title, @NotNull @Size(max=5000000) String content,
@@ -298,7 +326,7 @@ public class DocumentController {
             @Size(max=8) List<@Valid AiConversationMessage> conversation) {
         public List<AiConversationMessage> conversation() {
             return conversation == null ? List.of() : conversation.stream()
-                    .filter(message -> message.role() != null && message.content() != null)
+                    .filter(message -> message != null && message.role() != null && message.content() != null)
                     .limit(8).toList();
         }
     }
@@ -306,7 +334,8 @@ public class DocumentController {
             @Pattern(regexp="user|assistant") String role,
             @NotBlank @Size(max=4000) String content) {}
     public record AiEditResponse(String anchor, String replacement, String summary) {}
-    public record AiResponse(String answer, List<AiEditResponse> changes, long revision) {}
+    public record AiResponse(String answer, List<AiEditResponse> changes, long revision, AiUsageResponse usage) {}
+    public record AiQuotaError(String code, String message) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
         static VersionSummary from(DocumentVersion version) {
             return new VersionSummary(version.getId(), version.getRevision(), version.getTitle(), version.getCreatedAt(), version.getEditorUserId(), version.getReason());

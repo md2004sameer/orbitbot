@@ -66,5 +66,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: ./gradlew test --tests '*LegacyMigrationTests' bootJar --no-daemon
+      - run: ./gradlew test --tests '*LegacyMigrationTests' --tests '*AiUsageTests' bootJar --no-daemon
       - run: npm run test:persistence

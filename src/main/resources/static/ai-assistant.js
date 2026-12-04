@@ -91,6 +91,7 @@ export function createAiAssistant({
   const form = elements.aiAssistantForm;
   const submit = elements.aiAssistantSubmit;
   const status = elements.aiAssistantStatus;
+  const usageStatus = panel.querySelector("#ai-assistant-usage");
   const welcome = elements.aiAssistantWelcome;
   const messageHistory = new Map();
   const editStatus = document.querySelector("#ai-edit-status");
@@ -106,6 +107,8 @@ export function createAiAssistant({
   let requestGeneration = 0;
   let nextChangeId = 0;
   let botCommandTimer = null;
+  let usageGeneration = 0;
+  let usageResetTimer;
 
   const review = createAiInlineReview(editor, {
     accept: (id) => acceptChanges([id], true),
@@ -173,6 +176,7 @@ export function createAiAssistant({
     setScope(nextScope, text, range);
     renderHistory();
     panel.hidden = false;
+    refreshUsage();
     button.setAttribute("aria-expanded", "true");
     if (instruction) input.value = instruction;
     window.requestAnimationFrame(() => input.focus());
@@ -180,7 +184,30 @@ export function createAiAssistant({
 
   function close() {
     panel.hidden = true;
+    usageGeneration += 1;
+    window.clearTimeout(usageResetTimer);
+    usageStatus.textContent = "Loading AI usage…";
     button.setAttribute("aria-expanded", "false");
+  }
+
+  function renderUsage(usage) {
+    window.clearTimeout(usageResetTimer);
+    if (panel.hidden) return;
+    usageStatus.textContent = `${usage.remainingRequests} of ${usage.dailyRequestLimit} daily AI requests remaining · Resets at 00:00 UTC`;
+    const timeToReset = Date.parse(usage.resetsAt) - Date.now();
+    if (timeToReset > 0) {
+      usageResetTimer = window.setTimeout(refreshUsage, timeToReset + 250);
+    }
+  }
+
+  async function refreshUsage() {
+    const generation = ++usageGeneration;
+    try {
+      const usage = await documentStorage.request("/api/ai/usage");
+      if (generation === usageGeneration) renderUsage(usage);
+    } catch {
+      if (generation === usageGeneration) usageStatus.textContent = "AI usage is temporarily unavailable.";
+    }
   }
 
   function appendMessage(role, text, save = true) {
@@ -188,14 +215,10 @@ export function createAiAssistant({
     message.className = `ai-message ai-message-${role}`;
     message.setAttribute("aria-label", role === "user" ? "You" : "OrbitBot AI");
     if (role === "assistant") {
-      const avatar = document.createElement("span");
-      avatar.className = "ai-message-avatar";
-      avatar.textContent = "o";
-      avatar.setAttribute("aria-hidden", "true");
       const body = document.createElement("div");
       body.className = "ai-message-body";
       renderMarkdownText(body, text);
-      message.append(avatar, body);
+      message.append(body);
     } else {
       const body = document.createElement("p");
       body.className = "ai-message-body";
@@ -424,6 +447,7 @@ export function createAiAssistant({
         {
           method: "POST",
           timeoutMs: 70000,
+          headers: window.crypto.randomUUID ? { "Idempotency-Key": window.crypto.randomUUID() } : {},
           body: JSON.stringify({
             instruction,
             selectedText: ["document", "cursor"].includes(requestScope) ? null : requestText,
@@ -434,6 +458,10 @@ export function createAiAssistant({
         },
       );
       if (generation !== requestGeneration || activeDocumentId() !== requestDocumentId) return;
+      if (data.usage) {
+        usageGeneration += 1;
+        renderUsage(data.usage);
+      }
       if (!editor.state.doc.eq(startingDoc)) {
         throw new Error("The text changed. Select it and request a new edit.");
       }
@@ -449,7 +477,8 @@ export function createAiAssistant({
       }
     } catch (error) {
       if (generation !== requestGeneration || activeDocumentId() !== requestDocumentId) return;
-      reportError(error.status === 409
+      if (!panel.hidden) refreshUsage();
+      reportError(error.status === 409 && !error.code
         ? "The document changed. Select the text and request a new edit."
         : error.message || "I couldn't reach the assistant. Please try again.");
     } finally {
@@ -580,6 +609,7 @@ export function createAiAssistant({
     requestGeneration += 1;
     window.clearTimeout(botCommandTimer);
     contextDocumentId = documentId;
+    if (!panel.hidden && documentId) refreshUsage();
     if (!documentReplaced) updateReview({ changes: [], progress: null, undo: null });
     setRequestPending(false);
     editStatus.textContent = "";

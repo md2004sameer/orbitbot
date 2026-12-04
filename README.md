@@ -74,6 +74,23 @@ The app reads Neon settings from the ignored `.env` or deployment environment. K
 
 In VS Code, select **OrbitBot (Gradle runtime)** in Run and Debug, then press **F5**. Its pre-launch task builds the application classes and copies Gradle's resolved runtime dependencies to `build/vscode-runtime`. This includes the PostgreSQL driver, Flyway database support, and JDBC sessions even if VS Code's imported Gradle model is stale. Stop any existing OrbitBot process on port 8080 before starting another instance.
 
+## AI assistant usage
+
+Set `DEEPSEEK_API_KEY` to enable the assistant. The default model is `deepseek-flash`. Flyway V4 creates the shared quota counters and request metadata tables in the configured schema.
+
+| Limit | Guest session | Registered account |
+| --- | ---: | ---: |
+| Daily requests | 5 | 30 |
+| Daily tokens | 20,000 | 100,000 |
+| Requests per rolling minute | 2 | 5 |
+| Concurrent requests | 1 | 1 |
+
+Guests also share a separate limit per hashed IP address, with the same defaults as a guest session. Behind a reverse proxy, configure trusted forwarding so the servlet receives the client IP. Daily counters reset at 00:00 UTC. The assistant reserves tokens against every applicable limit before calling DeepSeek, including a maximum of 2,048 output tokens and an input estimate capped at 16,000. Usage logs record accounting metadata and omit prompts and document contents.
+
+The default application budget is USD 1.00 per UTC day. Change it with `AI_QUOTA_DAILY_BUDGET_USD`. Cost estimates use conservative peak, uncached pricing. Set `AI_QUOTA_INPUT_USD_PER_MILLION` and `AI_QUOTA_OUTPUT_USD_PER_MILLION` to match the upper rates for your configured model. The quota environment settings and their defaults are listed in [application.properties](src/main/resources/application.properties). [DeepSeek model pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+`GET /api/ai/usage` returns the caller's remaining requests and tokens. `POST /api/documents/{id}/ai` includes updated usage on success. Clients can send a UUID in the `Idempotency-Key` header to prevent duplicate provider calls. Submitting the same key again returns HTTP 409. An ambiguous provider failure retains its full reservation against the original UTC day, and the reconciliation job releases stale concurrency slots after their five-minute lease expires.
+
 ## Checks and editor bundle
 
 Run backend checks and build the release with `./gradlew test bootJar`. Run restart and persistence checks with `npm run test:persistence` afterward.

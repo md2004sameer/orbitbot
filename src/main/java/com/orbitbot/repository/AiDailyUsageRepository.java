@@ -18,7 +18,7 @@ public class AiDailyUsageRepository {
     private final String table;
     private final String lockTable;
 
-    public AiDailyUsageRepository(JdbcTemplate jdbc, @Value("${DATABASE_SCHEMA:squareone}") String schema) {
+    public AiDailyUsageRepository(JdbcTemplate jdbc, @Value("${spring.flyway.default-schema}") String schema) {
         this.jdbc = jdbc;
         this.table = schema + ".ai_daily_usage";
         this.lockTable = schema + ".ai_quota_lock";
