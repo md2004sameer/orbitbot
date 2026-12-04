@@ -32,7 +32,7 @@ export function createDocumentUi({
     collapsedDocumentIds.clear();
     sortMode = "updated";
     try {
-      const saved = JSON.parse(localStorage.getItem(`squareone.organization.v1:${workspaceId}`) || "null");
+      const saved = JSON.parse(localStorage.getItem(`orbitbot.organization.v1:${workspaceId}`) || "null");
       if (["updated", "created", "title", "manual"].includes(saved?.sort)) sortMode = saved.sort;
       if (Array.isArray(saved?.collapsed)) {
         saved.collapsed.filter((id) => typeof id === "string").forEach((id) => collapsedDocumentIds.add(id));
@@ -46,7 +46,7 @@ export function createDocumentUi({
   function savePreferences() {
     onPreferenceChange({ documentSort: sortMode, collapsedDocumentIds: [...collapsedDocumentIds] });
     try {
-      localStorage.setItem(`squareone.organization.v1:${getWorkspaceId()}`, JSON.stringify({
+      localStorage.setItem(`orbitbot.organization.v1:${getWorkspaceId()}`, JSON.stringify({
         sort: sortMode, collapsed: [...collapsedDocumentIds],
       }));
     } catch (error) {

@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.orbitbot.model.AppUser;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.security.GuestSessionService;
 import com.orbitbot.service.AccountService;
 

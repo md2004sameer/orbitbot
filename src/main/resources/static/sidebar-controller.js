@@ -1,5 +1,5 @@
-const SIDEBAR_WIDTH_KEY = "squareone.sidebar-width.v1";
-const SIDEBAR_MODE_KEY = "squareone.sidebar-mode.v1";
+const SIDEBAR_WIDTH_KEY = "orbitbot.sidebar-width.v1";
+const SIDEBAR_MODE_KEY = "orbitbot.sidebar-mode.v1";
 const SIDEBAR_MODES = ["expanded", "compact", "hidden"];
 const MIN_SIDEBAR_WIDTH = 220;
 const MAX_SIDEBAR_WIDTH = 400;

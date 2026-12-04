@@ -52,7 +52,7 @@ test('startup failure shows recovery and retry opens the workspace', async ({ pa
   await page.route('**/appdocs.js*', (route) => route.abort());
   await page.goto('/');
   await expect(page.locator('#workspace-error')).toBeVisible();
-  await expect(page.locator('#workspace-error-message')).toContainText("OrbiBot couldn't start");
+  await expect(page.locator('#workspace-error-message')).toContainText("OrbitBot couldn't start");
   await expect(page.locator('#workspace-loading')).toBeHidden();
   await page.unroute('**/appdocs.js*');
   await page.locator('#workspace-retry').click();
@@ -69,8 +69,8 @@ test('stalled session request times out with a retry action', async ({ page }) =
 
 test('home opens, creates a document, and shows recent notes and favorites', async ({ page }) => {
   await openWorkspace(page);
-  await expect(page).toHaveTitle(/OrbiBot/);
-  await expect(page.getByRole('link', { name: 'OrbiBot home', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(/OrbitBot/);
+  await expect(page.getByRole('link', { name: 'OrbitBot home', exact: true })).toBeVisible();
   await expect(page.locator('#home-empty')).toBeVisible();
   await page.locator('#welcome-create').click();
   await page.locator('#title-input').fill('My first note');
@@ -124,7 +124,7 @@ for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await openWorkspace(page);
     await page.locator('#welcome-create').click();
-    await page.locator('.tiptap-content').fill('Back without leaving OrbiBot.');
+    await page.locator('.tiptap-content').fill('Back without leaving OrbitBot.');
     await saved(page);
     await page.locator('#focus-toggle').click();
     const back = page.getByRole('button', { name: 'Back to workspace', exact: true });
@@ -171,7 +171,7 @@ test('browser Back stays in the editor when edits cannot be saved anywhere', asy
   await page.evaluate(() => {
     window.originalStorageSetItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith('squareone.document-draft')) throw new DOMException('Storage full', 'QuotaExceededError');
+      if (key.startsWith('orbitbot.document-draft')) throw new DOMException('Storage full', 'QuotaExceededError');
       return window.originalStorageSetItem.call(this, key, value);
     };
   });
@@ -180,7 +180,7 @@ test('browser Back stays in the editor when edits cannot be saved anywhere', asy
   await expect(page.locator('#save-status')).toHaveAttribute('data-state', 'error');
   await page.goBack();
   await expect(page.locator('.tiptap-content')).toHaveText('Keep these unsaved edits open.');
-  await expect.poll(() => page.evaluate(() => window.history.state?.squareoneView?.documentId)).toBeTruthy();
+  await expect.poll(() => page.evaluate(() => window.history.state?.orbitbotView?.documentId)).toBeTruthy();
   await page.evaluate(() => { Storage.prototype.setItem = window.originalStorageSetItem; });
   await page.unroute('**/api/documents/*');
   await page.locator('#retry-sync').click();
@@ -335,7 +335,7 @@ test('guest guidance explains storage and signup transfers notes and Trash', asy
   await page.reload();
   await openNavigation(page);
   await page.locator('#guest-signup').click();
-  await expect(page.locator('#account-dialog-eyebrow')).toHaveText('Your OrbiBot');
+  await expect(page.locator('#account-dialog-eyebrow')).toHaveText('Your OrbitBot');
   await expect(page.locator('#account-dialog-copy')).toContainText('including Trash');
   await page.locator('#account-name-input').fill('Workspace tester');
   await page.locator('#account-email-input').fill(`workspace-${Date.now()}@example.test`);
@@ -506,7 +506,7 @@ test('failed browser storage never claims local edits are saved', async ({ page 
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith('squareone.document-draft')) throw new DOMException('Storage full', 'QuotaExceededError');
+      if (key.startsWith('orbitbot.document-draft')) throw new DOMException('Storage full', 'QuotaExceededError');
       return original.call(this, key, value);
     };
   });

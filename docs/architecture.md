@@ -56,7 +56,7 @@ flowchart TB
         ShareService --> DocService
     end
 
-    DB[("Neon PostgreSQL<br/>squareone schema")]
+    DB[("Neon PostgreSQL<br/>orbitbot schema")]
 
     User --> UI
     JS <-->|HTTP/JSON| Controller

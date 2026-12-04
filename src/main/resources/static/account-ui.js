@@ -35,7 +35,7 @@ export function createAccountUi(elements, getCurrentUser) {
     const isProfile = mode === "profile";
     const isSettings = mode === "settings";
 
-    elements.accountDialogEyebrow.textContent = isProfile || isSettings ? "Your account" : "Your OrbiBot";
+    elements.accountDialogEyebrow.textContent = isProfile || isSettings ? "Your account" : "Your OrbitBot";
     elements.accountDialogTitle.textContent = {
       login: "Log in",
       signup: "Create your account",

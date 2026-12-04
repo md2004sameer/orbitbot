@@ -11,7 +11,7 @@ class DatabaseConfigurationTests {
 
     @Test
     void normalStartupRejectsH2ForAuthentication() {
-        context.withPropertyValues("spring.datasource.url=jdbc:h2:file:/data/squareone").run(result -> {
+        context.withPropertyValues("spring.datasource.url=jdbc:h2:file:/data/orbitbot").run(result -> {
             assertThat(result).hasFailed();
             assertThat(result.getStartupFailure()).hasRootCauseMessage("Neon/PostgreSQL is required for authentication and persistent data. "
                     + "Set SPRING_DATASOURCE_URL to a PostgreSQL JDBC URL. "

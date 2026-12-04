@@ -1,6 +1,6 @@
 # Persistence audit and implementation
 
-The application is Spring Boot 4 / Java 21, Spring Data JPA, Spring Security, and a vanilla JavaScript frontend. Tiptap serializes rich text as HTML. PostgreSQL (Neon) is configured in the ignored local `.env`, using the `squareone` schema; H2 is used only by explicitly configured tests; normal application startup requires database credentials and has no automatic local fallback.
+The application is Spring Boot 4 / Java 21, Spring Data JPA, Spring Security, and a vanilla JavaScript frontend. Tiptap serializes rich text as HTML. PostgreSQL (Neon) is configured in the ignored local `.env`, using the `orbitbot` schema; H2 is used only by explicitly configured tests; normal application startup requires database credentials and has no automatic local fallback.
 
 Existing tables are `app_users` and `documents`. Accounts use BCrypt; guest ownership uses a UUID stored in the HTTP session. Signing in transfers guest documents and Trash to the account. CRUD, hierarchy, favorites, duplication, Trash, restore, exports, and WhatsApp sharing already use owner-scoped backend APIs. Export and share flows read the saved HTML and derive their output without changing stored content.
 
@@ -22,6 +22,6 @@ Release checks cover legacy migration, backend authorization/exports/organizatio
 
 ## Neon as the primary store
 
-The default application profile and Docker image require the Neon/PostgreSQL connection settings. The default schema is `squareone`. Login uses the JPA account repository to load the account and BCrypt hash from that database; signup and profile/password updates use the same transactional datasource. Workspaces, document content and metadata, history, registered-user preferences and JDBC sessions all share it. Browser localStorage contains recovery drafts and preference caches, never passwords or Neon connection credentials.
+The default application profile and Docker image require the Neon/PostgreSQL connection settings. The default schema is `orbitbot`. Login uses the JPA account repository to load the account and BCrypt hash from that database; signup and profile/password updates use the same transactional datasource. Workspaces, document content and metadata, history, registered-user preferences and JDBC sessions all share it. Browser localStorage contains recovery drafts and preference caches, never passwords or Neon connection credentials.
 
 Automated H2 checks supply the `h2-test` profile, their datasource and `PUBLIC` schema explicitly. Normal startup rejects H2, and production rejects it even with the test profile active, keeping real accounts and authentication sessions on PostgreSQL. The Docker image no longer sets an H2 URL, and Compose requires the ignored `.env`. Existing local database files are not deleted or imported automatically.

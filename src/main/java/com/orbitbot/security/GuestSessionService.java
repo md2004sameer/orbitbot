@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class GuestSessionService {
 
-    public static final String GUEST_ID_ATTRIBUTE = "squareone.guest-id";
+    public static final String GUEST_ID_ATTRIBUTE = "orbitbot.guest-id";
 
     public String getOrCreateGuestId(HttpSession session) {
         Object guestId = session.getAttribute(GUEST_ID_ATTRIBUTE);

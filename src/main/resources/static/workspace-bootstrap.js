@@ -9,7 +9,7 @@ function showStartupError() {
   document.querySelector("#editor").hidden = true;
   document.querySelector("#welcome-state").hidden = true;
   document.querySelectorAll("[data-workspace-control]").forEach((control) => { control.disabled = true; });
-  message.textContent = "OrbiBot couldn't start. Check your connection and try again. Your saved notes are still available when you reconnect.";
+  message.textContent = "OrbitBot couldn't start. Check your connection and try again. Your saved notes are still available when you reconnect.";
 }
 
 document.querySelector("#workspace-retry").addEventListener("click", () => window.location.reload());

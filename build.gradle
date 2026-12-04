@@ -48,7 +48,7 @@ dependencyManagement {
 tasks.named('test') {
 	useJUnitPlatform()
 	inputs.property('testDatabaseUrl', providers.environmentVariable('ORBITBOT_TEST_DATABASE_URL')
-			.orElse(providers.environmentVariable('SQUAREONE_TEST_DATABASE_URL')).orElse('h2'))
+			.orElse(providers.environmentVariable('ORBITBOT_TEST_DATABASE_URL')).orElse('h2'))
 }
 
 // Give IDE launches the same resolved runtime dependencies as bootRun.

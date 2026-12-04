@@ -21,7 +21,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.beans.factory.annotation.Value;
 
 import com.orbitbot.service.DocumentService;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 
 @Configuration
 public class SecurityConfiguration {

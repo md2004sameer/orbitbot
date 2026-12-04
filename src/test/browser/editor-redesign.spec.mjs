@@ -298,7 +298,7 @@ test('AI Assistant opens from the writing dock and supports selected text', asyn
   await note(page, '<p>Improve this sentence.</p>');
   await page.locator('#ai-assistant-button').click();
   await expect(page.locator('#ai-assistant-panel')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Message OrbiBot AI' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message OrbitBot AI' })).toBeVisible();
   await expect(page.locator('#ai-assistant-context')).toContainText('this document');
   await page.keyboard.press('Escape');
   await expect(page.locator('#ai-assistant-panel')).toBeHidden();

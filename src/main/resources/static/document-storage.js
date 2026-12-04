@@ -1,4 +1,4 @@
-const LOCAL_DRAFT_PREFIX = "squareone.document-draft.v2:";
+const LOCAL_DRAFT_PREFIX = "orbitbot.document-draft.v2:";
 const LOCAL_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {

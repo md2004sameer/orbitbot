@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.orbitbot.model.Document;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.security.GuestSessionService;
 import com.orbitbot.service.DocumentOwner;
 import com.orbitbot.service.DocumentExportService;

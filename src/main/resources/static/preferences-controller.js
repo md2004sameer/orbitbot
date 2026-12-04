@@ -17,8 +17,8 @@ export function createPreferencesController({ request, getCurrentUser, apply, sh
   }
   function cache() {
     try {
-      localStorage.setItem(`squareone.preferences.v1:${scope}`, JSON.stringify(settings));
-      if (getCurrentUser().authenticated) localStorage.setItem(`squareone.preferences-pending.v1:${scope}`, JSON.stringify(pending));
+      localStorage.setItem(`orbitbot.preferences.v1:${scope}`, JSON.stringify(settings));
+      if (getCurrentUser().authenticated) localStorage.setItem(`orbitbot.preferences-pending.v1:${scope}`, JSON.stringify(pending));
     } catch (error) { console.warn('Unable to cache preferences:', error); }
   }
   function showStatus(text = '') {
@@ -53,18 +53,18 @@ export function createPreferencesController({ request, getCurrentUser, apply, sh
     pending = {}; failed = false;
     if (user.authenticated) {
       settings = { ...DEFAULTS, ...await request('/api/preferences') };
-      pending = read(`squareone.preferences-pending.v1:${scope}`, {});
+      pending = read(`orbitbot.preferences-pending.v1:${scope}`, {});
       settings = { ...settings, ...pending };
     } else {
-      const cached = read(`squareone.preferences.v1:${scope}`, null);
-      const organization = read(`squareone.organization.v1:${user.workspaceId}`, {});
+      const cached = read(`orbitbot.preferences.v1:${scope}`, null);
+      const organization = read(`orbitbot.organization.v1:${user.workspaceId}`, {});
       let legacy = {};
       try {
         legacy = {
-          theme: localStorage.getItem('squareone.theme.v1') || 'system',
-          sidebarMode: localStorage.getItem('squareone.sidebar-mode.v1') || 'expanded',
-          sidebarWidth: Number(localStorage.getItem('squareone.sidebar-width.v1')) || 260,
-          widePage: localStorage.getItem('squareone.wide-page.v1') === 'true',
+          theme: localStorage.getItem('orbitbot.theme.v1') || 'system',
+          sidebarMode: localStorage.getItem('orbitbot.sidebar-mode.v1') || 'expanded',
+          sidebarWidth: Number(localStorage.getItem('orbitbot.sidebar-width.v1')) || 260,
+          widePage: localStorage.getItem('orbitbot.wide-page.v1') === 'true',
           documentSort: organization.sort || 'updated', collapsedDocumentIds: organization.collapsed || [],
         };
       } catch { /* Browser caches are optional. */ }

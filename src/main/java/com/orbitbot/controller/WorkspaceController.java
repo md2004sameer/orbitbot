@@ -1,6 +1,6 @@
 package com.orbitbot.controller;
 import com.orbitbot.model.Workspace;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.service.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;

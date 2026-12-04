@@ -460,7 +460,7 @@ for (const [format, label] of [["bold", "Bold"], ["italic", "Italic"], ["underli
   button.title = `${label} (${shortcutModifier}${format === "link" ? "K" : format[0].toUpperCase()})`;
 }
 try {
-  const widePage = window.localStorage.getItem("squareone.wide-page.v1") === "true";
+  const widePage = window.localStorage.getItem("orbitbot.wide-page.v1") === "true";
   elements.appShell.classList.toggle("wide-page", widePage);
   elements.widePageToggle.setAttribute("aria-pressed", String(widePage));
 } catch (error) {

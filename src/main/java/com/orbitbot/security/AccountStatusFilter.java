@@ -1,7 +1,7 @@
 package com.orbitbot.security;
 
 import com.orbitbot.repository.AppUserRepository;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import org.springframework.security.core.context.SecurityContextHolder;

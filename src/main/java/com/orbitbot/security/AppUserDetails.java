@@ -1,4 +1,4 @@
-package com.squareone.security;
+package com.orbitbot.security;
 
 import com.orbitbot.model.AppUser;
 import org.springframework.security.core.CredentialsContainer;

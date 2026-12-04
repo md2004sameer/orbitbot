@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegacyMigrationTests {
     private static String testSetting(String name, String fallback) {
         return System.getenv().getOrDefault("ORBITBOT_TEST_" + name,
-                System.getenv().getOrDefault("SQUAREONE_TEST_" + name, fallback));
+                System.getenv().getOrDefault("ORBITBOT_TEST_" + name, fallback));
     }
 
     @Test

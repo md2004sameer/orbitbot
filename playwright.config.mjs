@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const testUrl = process.env.ORBITBOT_TEST_URL || process.env.SQUAREONE_TEST_URL;
+const testUrl = process.env.ORBITBOT_TEST_URL || process.env.ORBITBOT_TEST_URL;
 
 export default defineConfig({
   testDir: './src/test/browser',

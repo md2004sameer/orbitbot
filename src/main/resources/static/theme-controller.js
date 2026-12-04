@@ -1,4 +1,4 @@
-const THEME_STORAGE_KEY = "squareone.theme.v1";
+const THEME_STORAGE_KEY = "orbitbot.theme.v1";
 const THEME_MODES = ["system", "light", "dark"];
 
 function findDarkThemeRule() {

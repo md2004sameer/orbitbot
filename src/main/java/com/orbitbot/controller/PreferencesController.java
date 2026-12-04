@@ -1,7 +1,7 @@
 package com.orbitbot.controller;
 import com.orbitbot.dto.PreferencesPatch;
 import com.orbitbot.model.UserPreferences;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.service.PreferencesService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;

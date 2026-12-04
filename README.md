@@ -8,11 +8,11 @@ The workspace includes a home page with recently edited notes and favorites, sor
 
 Copy `.env.example` to `.env` and set the JDBC URL, database username, and password. The app reads this ignored local file on startup; deployment environment variables take precedence. Docker Compose requires this file and passes it into the container. Never commit the real file.
 
-For Neon, retain `sslmode=require&channelBinding=require&currentSchema=squareone` in the JDBC URL and set `DATABASE_SCHEMA=squareone` as shown in the example. Flyway creates the schema and applies versioned migrations; Hibernate validates the resulting schema. An existing pre-Flyway database requires a backup and a one-time baseline at version `0`; follow the [production upgrade instructions](docs/production.md) before starting the upgraded app. Hibernate explicitly qualifies table names with that schema, which also works through Neon's connection pooler. Other application tables are left untouched. PostgreSQL stores document bodies as `text`, including long rich-text notes.
+For Neon, retain `sslmode=require&channelBinding=require&currentSchema=orbitbot` in the JDBC URL and set `DATABASE_SCHEMA=orbitbot` as shown in the example. Flyway creates the schema and applies versioned migrations; Hibernate validates the resulting schema. An existing pre-Flyway database requires a backup and a one-time baseline at version `0`; follow the [production upgrade instructions](docs/production.md) before starting the upgraded app. Hibernate explicitly qualifies table names with that schema, which also works through Neon's connection pooler. Other application tables are left untouched. PostgreSQL stores document bodies as `text`, including long rich-text notes.
 
 Neon is the primary store for authentication and user data, including document text. Normal startup requires a PostgreSQL JDBC URL, username, and password; missing settings or an H2 URL stop startup. H2 remains available for isolated automated tests under the explicit `h2-test` profile. Production rejects H2 even when that test profile is active. Existing local H2 files are retained and are not automatically imported into Neon.
 
-Login retrieves the account by email from `squareone.app_users` and verifies its BCrypt password hash on the server. Signup, profile changes and password changes write back to Neon. Plaintext passwords and database credentials are never saved in browser storage.
+Login retrieves the account by email from `orbitbot.app_users` and verifies its BCrypt password hash on the server. Signup, profile changes and password changes write back to Neon. Plaintext passwords and database credentials are never saved in browser storage.
 
 | User data | Neon tables |
 | --- | --- |
@@ -29,7 +29,7 @@ Browser document drafts and preference caches support recovery and pending synch
 
 The deployment target is `https://docs.orbitbot.in` on Render. See the [production release and database upgrade guide](docs/production.md). Keep the production profile on the HTTPS host; use the default profile on HTTP localhost.
 
-The Render and Compose service definitions use the existing `squareone` service name. Existing notes, sessions, and local recovery copies still use their original storage identifiers.
+The Render and Compose service definitions use the existing `orbitbot` service name. Existing notes, sessions, and local recovery copies still use their original storage identifiers.
 
 ## Deploy with Docker Compose
 
@@ -45,7 +45,7 @@ Check health and logs with:
 
 ```sh
 docker compose ps
-docker compose logs -f squareone
+docker compose logs -f orbitbot
 ```
 
 Set `APP_PORT` if port `8080` is already in use. Stop the service with `docker compose down`.

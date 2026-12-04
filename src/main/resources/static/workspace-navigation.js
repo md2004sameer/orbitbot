@@ -1,4 +1,4 @@
-const STATE_KEY = "squareoneView";
+const STATE_KEY = "orbitbotView";
 
 export function createWorkspaceNavigation({
   getActiveDocumentId,

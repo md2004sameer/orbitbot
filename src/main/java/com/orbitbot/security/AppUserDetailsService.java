@@ -6,7 +6,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import com.orbitbot.repository.AppUserRepository;
-import com.squareone.security.AppUserDetails;
+import com.orbitbot.security.AppUserDetails;
 
 @Service
 public class AppUserDetailsService implements UserDetailsService {

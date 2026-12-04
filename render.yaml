@@ -1,7 +1,7 @@
 # Use the existing Render service; keep Neon credentials in Render's environment.
 services:
   - type: web
-    name: squareone
+    name: orbitbot
     runtime: docker
     plan: starter
     dockerfilePath: ./Dockerfile
@@ -13,7 +13,7 @@ services:
       - key: SPRING_PROFILES_ACTIVE
         value: production
       - key: DATABASE_SCHEMA
-        value: squareone
+        value: orbitbot
       - key: SPRING_SQL_INIT_MODE
         value: never
       - key: SPRING_DATASOURCE_URL

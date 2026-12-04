@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 
-const testSetting = (name) => process.env[`ORBITBOT_TEST_${name}`] ?? process.env[`SQUAREONE_TEST_${name}`];
+const testSetting = (name) => process.env[`ORBITBOT_TEST_${name}`] ?? process.env[`ORBITBOT_TEST_${name}`];
 const databaseUrl = testSetting('DATABASE_URL');
 const profile = testSetting('PROFILE') || (databaseUrl?.startsWith('jdbc:postgresql:') ? '' : 'h2-test');
 const production = profile === 'production';

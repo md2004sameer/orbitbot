@@ -90,7 +90,7 @@ export function createAccountController({
       throw error;
     }
     accountUi.closeMenu();
-    showToast("You’re now using OrbiBot as a guest.");
+    showToast("You’re now using OrbitBot as a guest.");
   }
 
   async function submitAccountForm(event) {
@@ -176,7 +176,7 @@ export function createAccountController({
     } catch (error) {
       showWorkspaceError(error);
       setSaveStatus("error", "Couldn't connect");
-      showToast("OrbiBot couldn’t connect. Refresh to try again.");
+      showToast("OrbitBot couldn’t connect. Refresh to try again.");
       console.error("Unable to load the guest or account session:", error);
       return;
     }

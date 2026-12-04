@@ -1,5 +1,5 @@
 services:
-  squareone:
+  orbitbot:
     build:
       context: .
     image: orbitbot:latest
