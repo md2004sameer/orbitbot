@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Squareone: prepare runtime",
+      "label": "OrbitBot: prepare runtime",
       "type": "process",
       "command": "${workspaceFolder}/gradlew",
       "windows": { "command": "${workspaceFolder}\\gradlew.bat" },

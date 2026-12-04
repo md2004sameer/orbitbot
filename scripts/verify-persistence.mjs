@@ -5,14 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 
+const testSetting = (name) => process.env[`ORBITBOT_TEST_${name}`] ?? process.env[`SQUAREONE_TEST_${name}`];
+const databaseUrl = testSetting('DATABASE_URL');
+const profile = testSetting('PROFILE') || (databaseUrl?.startsWith('jdbc:postgresql:') ? '' : 'h2-test');
+const production = profile === 'production';
+
 // Runs only against a fresh temporary H2 file, or an explicitly supplied TEST database.
-const temporary = await mkdtemp(join(tmpdir(), 'squareone-persistence-'));
+const temporary = await mkdtemp(join(tmpdir(), 'orbitbot-persistence-'));
 const socket = createServer();
 await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
 const port = socket.address().port;
 await new Promise((resolve) => socket.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-const jars = (await readdir('build/libs')).filter((name) => name.endsWith('.jar') && !name.endsWith('-plain.jar'));
+const jars = (await readdir('build/libs')).filter((name) =>
+  name.startsWith('orbitbot-') && name.endsWith('.jar') && !name.endsWith('-plain.jar'));
 assert.equal(jars.length, 1, 'Run ./gradlew bootJar first');
 let processHandle;
 let output = '';
@@ -22,13 +28,13 @@ async function start() {
   processHandle = spawn('java', ['-jar', `build/libs/${jars[0]}`,
     '--spring.config.import=', '--debug=false', '--logging.level.root=WARN',
     `--server.port=${port}`, '--server.address=127.0.0.1',
-    `--spring.profiles.active=${process.env.SQUAREONE_TEST_PROFILE || (process.env.SQUAREONE_TEST_DATABASE_URL?.startsWith('jdbc:postgresql:') ? '' : 'h2-test')}`,
-    `--server.servlet.session.cookie.secure=${process.env.SQUAREONE_TEST_PROFILE === 'production'}`,
+    `--spring.profiles.active=${profile}`,
+    `--server.servlet.session.cookie.secure=${production}`,
     '--spring.sql.init.mode=never', '--spring.flyway.baseline-on-migrate=false',
-    `--DATABASE_SCHEMA=${process.env.SQUAREONE_TEST_DATABASE_SCHEMA || 'PUBLIC'}`,
-    `--spring.datasource.url=${process.env.SQUAREONE_TEST_DATABASE_URL || `jdbc:h2:file:${join(temporary, 'database')}`}`,
-    `--spring.datasource.username=${process.env.SQUAREONE_TEST_DATABASE_USERNAME || 'sa'}`,
-    `--spring.datasource.password=${process.env.SQUAREONE_TEST_DATABASE_PASSWORD || ''}`,
+    `--DATABASE_SCHEMA=${testSetting('DATABASE_SCHEMA') || 'PUBLIC'}`,
+    `--spring.datasource.url=${databaseUrl || `jdbc:h2:file:${join(temporary, 'database')}`}`,
+    `--spring.datasource.username=${testSetting('DATABASE_USERNAME') || 'sa'}`,
+    `--spring.datasource.password=${testSetting('DATABASE_PASSWORD') || ''}`,
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
   processHandle.stdout.on('data', (chunk) => { output += chunk; });
   processHandle.stderr.on('data', (chunk) => { output += chunk; });
@@ -64,7 +70,7 @@ class Browser {
         assert.match(cookie, /;\s*HttpOnly/i, 'Session cookies must be HTTP-only');
         assert.match(cookie, /;\s*SameSite=Lax/i, 'Session cookies must use SameSite=Lax');
         assert.match(cookie, /;\s*Max-Age=1209600(?:;|$)/i, 'Login cookies must persist for 14 days');
-        if (process.env.SQUAREONE_TEST_PROFILE === 'production') {
+        if (production) {
           assert.match(cookie, /;\s*Secure/i, 'Production session cookies must be Secure');
         }
       }

@@ -1,6 +1,6 @@
-# Squareone
+# OrbitBot
 
-Squareone is a free-to-use text editor with selection-based rich-text formatting, autosave, local draft recovery, search, and document export.
+OrbitBot is a free-to-use text editor with selection-based rich-text formatting, autosave, local draft recovery, search, and document export.
 
 The workspace includes a home page with recently edited notes and favorites, sorting, expandable document trees, and Trash with restore and permanent deletion. Changes show whether they are saved on the server or only in this browser. Pending edits sync automatically when the browser reconnects; use **Retry sync** to retry manually. Archive keeps inactive notes accessible, version history previews and restores saved checkpoints, and document details let you set icons and covers. Writing preferences sync with registered accounts.
 
@@ -29,6 +29,8 @@ Browser document drafts and preference caches support recovery and pending synch
 
 The deployment target is `https://docs.orbitbot.in` on Render. See the [production release and database upgrade guide](docs/production.md). Keep the production profile on the HTTPS host; use the default profile on HTTP localhost.
 
+The Render and Compose service definitions use the existing `squareone` service name. Existing notes, sessions, and local recovery copies still use their original storage identifiers.
+
 ## Deploy with Docker Compose
 
 Install Docker Engine with the Compose plugin, then build and start the service:
@@ -50,7 +52,7 @@ Set `APP_PORT` if port `8080` is already in use. Stop the service with `docker c
 
 ## Data and privacy
 
-Squareone opens in a private guest workspace; signing up is optional. Guest documents are scoped to the browser's server session. Creating an account or logging in transfers that session's documents to the account. Registered users can only list, read, update, delete, export, and share their own documents. Sessions use HTTP-only, same-site cookies and CSRF protection. Set `SESSION_COOKIE_SECURE=true` when serving Squareone over HTTPS.
+OrbitBot opens in a private guest workspace; signing up is optional. Guest documents are scoped to the browser's server session. Creating an account or logging in transfers that session's documents to the account. Registered users can only list, read, update, delete, export, and share their own documents. Sessions use HTTP-only, same-site cookies and CSRF protection. Set `SESSION_COOKIE_SECURE=true` when serving OrbitBot over HTTPS.
 
 Documents are stored in Neon and survive container recreation. Storage and backups are managed by Neon. Docker Compose does not create a separate local database or data volume. Local H2 files or volumes from older releases remain available for an explicit, reviewed migration; changing the connection does not copy their contents.
 
@@ -70,7 +72,7 @@ Accounts are stored in the configured database. Guest access depends on the brow
 
 The app reads Neon settings from the ignored `.env` or deployment environment. Keep the `production` profile for the HTTPS host and use the default profile for HTTP localhost. Database settings are required in both cases.
 
-In VS Code, select **Squareone (Gradle runtime)** in Run and Debug, then press **F5**. Its pre-launch task builds the application classes and copies Gradle's resolved runtime dependencies to `build/vscode-runtime`. This includes the PostgreSQL driver, Flyway database support, and JDBC sessions even if VS Code's imported Gradle model is stale. Stop any existing Squareone process on port 8080 before starting another instance.
+In VS Code, select **OrbitBot (Gradle runtime)** in Run and Debug, then press **F5**. Its pre-launch task builds the application classes and copies Gradle's resolved runtime dependencies to `build/vscode-runtime`. This includes the PostgreSQL driver, Flyway database support, and JDBC sessions even if VS Code's imported Gradle model is stale. Stop any existing OrbitBot process on port 8080 before starting another instance.
 
 ## Checks and editor bundle
 
@@ -78,7 +80,7 @@ Run backend checks and build the release with `./gradlew test bootJar`. Run rest
 
 The browser loads the editor from the included `static/vendor/editor.js` bundle. No external JavaScript CDN is needed to start or edit notes. After changing editor dependencies or `src/editor/index.js`, run `npm ci` and `npm run build:editor`, and include the updated bundle and license notices with the source changes.
 
-Run browser checks with `npm ci`, `npx playwright install chromium`, then `npm run test:ui`. These start an isolated H2 test server on port 8081. Set `SQUAREONE_TEST_URL` to use an existing test server and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an installed Chromium browser. Avoid pointing these checks at a live workspace.
+Run browser checks with `npm ci`, `npx playwright install chromium`, then `npm run test:ui`. These start an isolated H2 test server on port 8081. Set `ORBITBOT_TEST_URL` to use an existing test server and `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an installed Chromium browser. Avoid pointing these checks at a live workspace.
 
 ## Developer documentation
 

@@ -1,5 +1,5 @@
 {
-  "name": "squareone-workspace",
+  "name": "orbitbot-workspace",
   "private": true,
   "scripts": {
     "build:editor": "node scripts/build-editor.mjs",

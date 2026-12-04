@@ -44,7 +44,7 @@ npx playwright install chromium
 npm run test:ui
 ```
 
-The persistence check starts and stops an isolated server twice, using a temporary H2 file. It checks account and guest session recovery, content/JSON, preferences, workspace isolation, revision conflicts, archive/history, CSRF and response headers. To run it on PostgreSQL, supply `SQUAREONE_TEST_DATABASE_URL`, `SQUAREONE_TEST_DATABASE_USERNAME`, `SQUAREONE_TEST_DATABASE_PASSWORD`, `SQUAREONE_TEST_DATABASE_SCHEMA=squareone`, and `SQUAREONE_TEST_PROFILE=production`, pointing only to a disposable test database. The migration test also supports these test database credentials and creates its own legacy schema. These checks write test data; never run them against the live database.
+The persistence check starts and stops an isolated server twice, using a temporary H2 file. It checks account and guest session recovery, content/JSON, preferences, workspace isolation, revision conflicts, archive/history, CSRF and response headers. To run it on PostgreSQL, supply `ORBITBOT_TEST_DATABASE_URL`, `ORBITBOT_TEST_DATABASE_USERNAME`, `ORBITBOT_TEST_DATABASE_PASSWORD`, `ORBITBOT_TEST_DATABASE_SCHEMA=squareone`, and `ORBITBOT_TEST_PROFILE=production`, pointing only to a disposable test database. The migration test also supports these test database credentials and creates its own legacy schema. These checks write test data; never run them against the live database.
 
 The GitHub Actions workflow repeats the checks with H2 and PostgreSQL and builds the Docker image. The Docker build regenerates the editor bundle from the lockfile and runs backend tests before packaging. Automatic deployments are disabled in the supplied Blueprint; deploy the verified commit through the existing Render service.
 

@@ -186,11 +186,11 @@ export function createAiAssistant({
   function appendMessage(role, text, save = true) {
     const message = document.createElement("article");
     message.className = `ai-message ai-message-${role}`;
-    message.setAttribute("aria-label", role === "user" ? "You" : "SquareOne AI");
+    message.setAttribute("aria-label", role === "user" ? "You" : "OrbiBot AI");
     if (role === "assistant") {
       const avatar = document.createElement("span");
       avatar.className = "ai-message-avatar";
-      avatar.textContent = "s";
+      avatar.textContent = "o";
       avatar.setAttribute("aria-hidden", "true");
       const body = document.createElement("div");
       body.className = "ai-message-body";

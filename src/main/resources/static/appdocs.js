@@ -1,6 +1,6 @@
 import { createPreferencesController } from "./preferences-controller.js?v=25";
-import { createAccountController } from "./account-controller.js?v=26";
-import { createAccountUi } from "./account-ui.js?v=25";
+import { createAccountController } from "./account-controller.js?v=36";
+import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
 import { createDocumentController } from "./document-controller.js?v=30";
 import { createDocumentStorage } from "./document-storage.js?v=26";
@@ -14,7 +14,7 @@ import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=34";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=31";
-import { createAiAssistant } from "./ai-assistant.js?v=34";
+import { createAiAssistant } from "./ai-assistant.js?v=36";
 
 const elements = {
   list: document.querySelector("#document-list"),

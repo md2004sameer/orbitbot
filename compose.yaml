@@ -2,7 +2,7 @@ services:
   squareone:
     build:
       context: .
-    image: squareone:latest
+    image: orbitbot:latest
     env_file:
       - path: .env
         required: true

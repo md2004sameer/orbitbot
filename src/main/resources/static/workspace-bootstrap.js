@@ -9,14 +9,14 @@ function showStartupError() {
   document.querySelector("#editor").hidden = true;
   document.querySelector("#welcome-state").hidden = true;
   document.querySelectorAll("[data-workspace-control]").forEach((control) => { control.disabled = true; });
-  message.textContent = "Squareone couldn't start. Check your connection and try again. Your saved notes are still available when you reconnect.";
+  message.textContent = "OrbiBot couldn't start. Check your connection and try again. Your saved notes are still available when you reconnect.";
 }
 
 document.querySelector("#workspace-retry").addEventListener("click", () => window.location.reload());
 const startupTimer = window.setTimeout(() => {
   if (!loading.hidden) showStartupError();
 }, 30000);
-import("./appdocs.js?v=34")
+import("./appdocs.js?v=36")
   .catch((cause) => {
     console.error("Unable to start the workspace:", cause);
     showStartupError();

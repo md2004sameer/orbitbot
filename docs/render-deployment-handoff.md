@@ -1,6 +1,6 @@
-# Squareone database deployment — completed
+# OrbitBot database deployment — completed
 
-Completed on 18 November 2026. The existing Squareone service at `https://docs.orbitbot.in` now runs commit `d4a178764c971f970e31a98535e2d0d91fad58d0` from `main` using Neon/PostgreSQL. Render OAuth access was established through the local Codex MCP client; no additional plugin installation is needed.
+Completed on 18 November 2026. The existing OrbitBot service at `https://docs.orbitbot.in` now runs commit `d4a178764c971f970e31a98535e2d0d91fad58d0` from `main` using Neon/PostgreSQL. Render OAuth access was established through the local Codex MCP client, so no additional plugin installation is needed.
 
 ## Confirmed findings
 

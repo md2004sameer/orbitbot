@@ -35,7 +35,7 @@ jobs:
           path: |
             build/reports/tests/
             test-results/
-      - run: docker build -t squareone:verified .
+      - run: docker build -t orbitbot:verified .
 
   postgres:
     runs-on: ubuntu-latest
@@ -43,20 +43,20 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: squareone_test
-          POSTGRES_USER: squareone
+          POSTGRES_DB: orbitbot_test
+          POSTGRES_USER: orbitbot
           POSTGRES_PASSWORD: test-only-password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U squareone -d squareone_test"
+          --health-cmd "pg_isready -U orbitbot -d orbitbot_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      SQUAREONE_TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/squareone_test
-      SQUAREONE_TEST_DATABASE_USERNAME: squareone
-      SQUAREONE_TEST_DATABASE_PASSWORD: test-only-password
-      SQUAREONE_TEST_DATABASE_SCHEMA: squareone
-      SQUAREONE_TEST_PROFILE: production
+      ORBITBOT_TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/orbitbot_test
+      ORBITBOT_TEST_DATABASE_USERNAME: orbitbot
+      ORBITBOT_TEST_DATABASE_PASSWORD: test-only-password
+      ORBITBOT_TEST_DATABASE_SCHEMA: orbitbot
+      ORBITBOT_TEST_PROFILE: production
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

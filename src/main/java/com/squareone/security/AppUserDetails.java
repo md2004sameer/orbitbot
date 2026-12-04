@@ -1,6 +1,6 @@
 package com.squareone.security;
 
-import com.squareone.model.AppUser;
+import com.orbitbot.model.AppUser;
 import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -8,6 +8,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.io.Serial;
 import java.util.*;
 
+// Existing JDBC sessions store this principal by its fully qualified class name.
 public class AppUserDetails implements UserDetails, CredentialsContainer {
     @Serial private static final long serialVersionUID = 1L;
     private final String userId;

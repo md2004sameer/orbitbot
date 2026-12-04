@@ -1,0 +1,73 @@
+package com.orbitbot;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.jupiter.api.Test;
+
+import com.orbitbot.service.DeepSeekAiService;
+
+import com.sun.net.httpserver.HttpServer;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+class DeepSeekAiServiceTests {
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    void includesDocumentContextAndDoesNotDuplicateTheCurrentInstruction() throws Exception {
+        AtomicReference<JsonNode> received = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/chat/completions", exchange -> {
+            received.set(objectMapper.readTree(exchange.getRequestBody()));
+            byte[] body = """
+                    {"choices":[{"message":{"content":"{\\"answer\\":\\"Here is the edit.\\",\\"changes\\":[{\\"anchor\\":\\"draft\\",\\"replacement\\":\\"polished\\",\\"summary\\":\\"Improve tone\\"}]}"}}]}
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var response = exchange.getResponseBody()) {
+                response.write(body);
+            }
+        });
+        server.start();
+        try {
+            DeepSeekAiService service = new DeepSeekAiService(
+                    "test-key", "deepseek-chat",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), 10);
+            DeepSeekAiService.AiResult result = service.respond(
+                    "Notes", "draft", "draft", "selected", "Rewrite professionally",
+                    List.of(new DeepSeekAiService.ConversationMessage("user", "What does this say?"),
+                            new DeepSeekAiService.ConversationMessage("assistant", "It is a draft.")));
+
+            assertEquals("Here is the edit.", result.answer());
+            assertEquals(1, result.changes().size());
+            assertEquals("polished", result.changes().getFirst().replacement());
+
+            JsonNode messages = received.get().path("messages");
+            assertTrue(messages.get(1).path("content").asText().contains("draft"));
+            assertEquals("Rewrite professionally", messages.get(messages.size() - 1).path("content").asText());
+            long instructionCount = 0;
+            for (JsonNode message : messages) {
+                if (message.path("content").asText().equals("Rewrite professionally")) instructionCount++;
+            }
+            assertEquals(1, instructionCount);
+            assertTrue(messages.get(1).path("content").asText().contains("draft"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectsRequestsWhenTheProviderIsNotConfigured() {
+        DeepSeekAiService service = new DeepSeekAiService("", "deepseek-chat", "https://api.deepseek.com", 10);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                DeepSeekAiService.AiUnavailableException.class,
+                () -> service.respond("Notes", "", null, "document", "Help me", List.of()));
+    }
+}

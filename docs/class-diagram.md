@@ -1,6 +1,6 @@
-# SquareOne — Class Diagram
+# OrbitBot — Class Diagram
 
-This diagram documents the current backend classes in `src/main/java/com/squareone`.
+This diagram documents the current backend classes in `src/main/java/com/orbitbot`.
 
 ## Render the diagram
 
@@ -11,7 +11,7 @@ This diagram documents the current backend classes in `src/main/java/com/squareo
 classDiagram
 direction TB
 
-class SquareoneApplication {
+class OrbitBotApplication {
   +main(args) void
 }
 

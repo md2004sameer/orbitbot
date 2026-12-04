@@ -3,12 +3,12 @@
   "configurations": [
     {
       "type": "java",
-      "name": "Squareone (Gradle runtime)",
+      "name": "OrbitBot (Gradle runtime)",
       "request": "launch",
-      "mainClass": "com.squareone.SquareoneApplication",
-      "projectName": "squareone",
+      "mainClass": "com.orbitbot.OrbitBotApplication",
+      "projectName": "orbitbot",
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "Squareone: prepare runtime",
+      "preLaunchTask": "OrbitBot: prepare runtime",
       "classPaths": [
         "${workspaceFolder}/build/classes/java/main",
         "${workspaceFolder}/build/resources/main",

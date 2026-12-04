@@ -1,4 +1,4 @@
-# SquareOne — Architecture Diagram
+# OrbitBot — Architecture Diagram
 
 This diagram reflects the Neon-backed application. It shows the browser UI, Spring Boot backend, persistence, export strategies, and sharing flow.
 
@@ -18,8 +18,8 @@ flowchart TB
         JS <--> Cache
     end
 
-    subgraph App["SquareOne Spring Boot application"]
-        AppMain["SquareoneApplication"]
+    subgraph App["OrbitBot Spring Boot application"]
+        AppMain["OrbitBotApplication"]
         Controller["DocumentController<br/>REST: /api/documents"]
         DocService["DocumentService<br/>CRUD + validation"]
         ExportService["DocumentExportService<br/>format selection"]
