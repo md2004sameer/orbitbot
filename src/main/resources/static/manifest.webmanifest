@@ -1,0 +1,17 @@
+{
+  "name": "OrbitBot",
+  "short_name": "OrbitBot",
+  "description": "Free online notes and rich text editor.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f4",
+  "theme_color": "#617459",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
