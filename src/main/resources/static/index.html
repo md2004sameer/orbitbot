@@ -13,8 +13,8 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=31" />
-    <script defer src="/workspace-bootstrap.js?v=32"></script>
+    <link rel="stylesheet" href="/stylesdocs.css?v=34" />
+    <script defer src="/workspace-bootstrap.js?v=34"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -268,6 +268,17 @@
                 ▰
               </button>
             </div>
+            <div class="toolbar-group toolbar-ai-actions" role="group" aria-label="AI editing">
+              <button type="button" class="toolbar-button toolbar-ai" data-ai-edit="improve">Improve</button>
+              <button type="button" class="toolbar-button toolbar-ai" data-ai-edit="shorten">Shorten</button>
+              <select class="toolbar-ai-tone" data-ai-tone aria-label="Change tone">
+                <option value="">Change tone</option>
+                <option value="professional">Professional</option>
+                <option value="friendly">Friendly</option>
+                <option value="confident">Confident</option>
+              </select>
+              <button type="button" class="toolbar-button toolbar-ai toolbar-ai-ask" data-ai-ask>Ask AI</button>
+            </div>
             <div class="toolbar-palette" id="text-color-palette" aria-label="Text color choices" hidden></div>
             <div class="toolbar-palette" id="highlight-palette" aria-label="Highlight choices" hidden></div>
             <form class="toolbar-link-editor" id="toolbar-link-editor" hidden>
@@ -297,6 +308,7 @@
           </div>
           <div class="block-drop-indicator" id="block-drop-indicator" aria-hidden="true" hidden></div>
           <p class="visually-hidden" id="block-move-status" role="status" aria-live="polite"></p>
+          <p class="visually-hidden" id="ai-edit-status" role="status" aria-live="polite"></p>
           <p class="visually-hidden" id="block-move-help">Drag the handle to reorder this block, or press Alt+Up and Alt+Down to move it. Press Alt+Enter in the editor to add a block.</p>
           <div class="table-controls" id="table-controls" role="group" aria-label="Table controls" hidden>
             <button class="table-control-button table-actions-trigger" id="table-actions-trigger" type="button" aria-label="Table actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
@@ -319,6 +331,7 @@
           <div class="editor-dock" id="editor-dock" role="toolbar" aria-label="Quick blocks" hidden>
             <button type="button" class="dock-style" data-command-menu="style" aria-label="Text style" aria-haspopup="menu" aria-expanded="false" title="Text style"><span id="editor-style-label">Text</span><span aria-hidden="true">⌄</span></button>
             <span class="dock-divider" aria-hidden="true"></span>
+            <button type="button" id="ai-assistant-button" class="dock-ai" aria-label="Open AI Assistant" aria-expanded="false" title="AI Assistant (Alt+A)">AI</button>
             <button type="button" data-command-id="table" data-icon="table" aria-label="Insert table" title="Table"></button>
             <button type="button" data-command-id="image" data-icon="image" aria-label="Insert image" title="Image"></button>
             <button type="button" data-command-id="taskList" data-icon="checklist" aria-label="Toggle checklist" aria-pressed="false" title="Checklist"></button>
@@ -326,6 +339,39 @@
             <button type="button" data-command-menu="all" data-icon="more" aria-label="More block commands" aria-haspopup="menu" aria-expanded="false" title="More commands"></button>
           </div>
           <div class="editor-command-menu" id="editor-command-menu" role="menu" aria-label="Block insertion" hidden></div>
+          <aside class="ai-assistant" id="ai-assistant-panel" aria-label="AI Assistant" hidden>
+            <header class="ai-assistant-header">
+              <div>
+                <span class="ai-assistant-eyebrow"><span class="ai-assistant-mark" aria-hidden="true">s</span> SquareOne AI</span>
+                <h2>Writing partner</h2>
+              </div>
+              <button type="button" id="ai-assistant-close" aria-label="Close AI Assistant">×</button>
+            </header>
+            <div class="ai-assistant-context-row">
+              <span class="ai-assistant-context" id="ai-assistant-context">Using this document</span>
+              <span class="ai-assistant-status" id="ai-assistant-status" role="status" aria-live="polite">Ready</span>
+            </div>
+            <div class="ai-assistant-thread">
+              <div class="ai-assistant-welcome" id="ai-assistant-welcome">
+                <h3>What would you like to work on?</h3>
+                <p>Ask a question or collaborate on a thoughtful edit. Changes are always yours to review.</p>
+                <div class="ai-assistant-actions" aria-label="Suggested prompts">
+                  <button type="button" data-ai-action="Improve the clarity and flow of this document">Improve clarity</button>
+                  <button type="button" data-ai-action="Fix grammar and preserve my tone">Fix grammar</button>
+                  <button type="button" data-ai-action="Summarize the key ideas in this document">Summarize</button>
+                  <button type="button" data-ai-action="Make this document more concise without losing its main points">Make concise</button>
+                  <button type="button" data-ai-scope="cursor" data-ai-action="Continue writing from my cursor, matching the document's tone and context">Continue writing</button>
+                </div>
+              </div>
+              <div class="ai-assistant-messages" id="ai-assistant-messages" aria-live="polite"></div>
+              <div class="ai-assistant-proposals" id="ai-assistant-proposals"></div>
+            </div>
+            <form class="ai-assistant-form" id="ai-assistant-form">
+              <textarea id="ai-assistant-input" rows="2" maxlength="4000" placeholder="Message SquareOne AI…" aria-label="Message SquareOne AI"></textarea>
+              <button type="submit" id="ai-assistant-submit" aria-label="Send message" title="Send message">↑</button>
+              <p class="ai-assistant-hint">Enter to send · Shift + Enter for a new line</p>
+            </form>
+          </aside>
         </section>
         <dialog class="workspace-dialog editor-insert-dialog" id="editor-insert-dialog" aria-labelledby="editor-insert-title">
           <div class="workspace-dialog-header"><h2 id="editor-insert-title">Insert image</h2><button type="button" data-close-insertion aria-label="Cancel insertion">×</button></div>

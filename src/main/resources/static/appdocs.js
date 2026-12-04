@@ -3,17 +3,18 @@ import { createAccountController } from "./account-controller.js?v=26";
 import { createAccountUi } from "./account-ui.js?v=25";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
 import { createDocumentController } from "./document-controller.js?v=30";
-import { createDocumentStorage } from "./document-storage.js?v=25";
-import { createDocumentUi } from "./document-ui.js?v=31";
-import { initializeEditorUi } from "./editor-ui.js?v=31";
+import { createDocumentStorage } from "./document-storage.js?v=26";
+import { createDocumentUi } from "./document-ui.js?v=34";
+import { initializeEditorUi } from "./editor-ui.js?v=34";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
 import { createThemeController } from "./theme-controller.js?v=25";
 import { createTrashController } from "./trash-controller.js?v=25";
 import { createWorkspaceHome } from "./workspace-home.js?v=27";
 import { createArchiveController } from "./archive-controller.js?v=25";
-import { createDocumentDetails } from "./document-details.js?v=31";
+import { createDocumentDetails } from "./document-details.js?v=34";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=31";
+import { createAiAssistant } from "./ai-assistant.js?v=34";
 
 const elements = {
   list: document.querySelector("#document-list"),
@@ -74,6 +75,17 @@ const elements = {
   sidebarBackdrop: document.querySelector("#sidebar-backdrop"),
   sidebarResizeHandle: document.querySelector("#sidebar-resize-handle"),
   sidebarToggle: document.querySelector("#sidebar-toggle"),
+  aiAssistantPanel: document.querySelector("#ai-assistant-panel"),
+  aiAssistantMessages: document.querySelector("#ai-assistant-messages"),
+  aiAssistantProposals: document.querySelector("#ai-assistant-proposals"),
+  aiAssistantInput: document.querySelector("#ai-assistant-input"),
+  aiAssistantContext: document.querySelector("#ai-assistant-context"),
+  aiAssistantButton: document.querySelector("#ai-assistant-button"),
+  aiAssistantClose: document.querySelector("#ai-assistant-close"),
+  aiAssistantForm: document.querySelector("#ai-assistant-form"),
+  aiAssistantSubmit: document.querySelector("#ai-assistant-submit"),
+  aiAssistantStatus: document.querySelector("#ai-assistant-status"),
+  aiAssistantWelcome: document.querySelector("#ai-assistant-welcome"),
   accountMenu: document.querySelector("#account-menu"),
   accountMenuTrigger: document.querySelector("#account-menu-trigger"),
   accountMenuPanel: document.querySelector("#account-menu-panel"),
@@ -148,6 +160,7 @@ const documentStorage = createDocumentStorage({
 const sidebarController = createSidebarController(elements, (patch) => preferencesController?.update(patch));
 const themeController = createThemeController(elements.accountTheme, (patch) => preferencesController?.update(patch));
 let documentController;
+let aiAssistantController;
 const editorTitle = createEditorTitle(elements.title, {
   getEditor: () => editorUi?.editor, shell: elements.appShell,
 });
@@ -160,8 +173,9 @@ const documentUi = createDocumentUi({
   onDocumentsChanged: () => workspaceHome?.render(),
   onGoHome: () => void documentController.showHome(),
   onPreferenceChange: (patch) => preferencesController?.update(patch),
-  onEditorStateChange: () => {
+  onEditorStateChange: (documentReplaced) => {
     sidebarController.setDocumentContext(activeDocumentId);
+    aiAssistantController?.setDocumentContext(activeDocumentId, documentReplaced);
     applyFocusMode(preferencesController?.settings.focusMode || false);
     workspaceNavigation?.record();
     editorTitle.scheduleResize();
@@ -458,6 +472,14 @@ editorUi = initializeEditorUi({
   onResize: sidebarController.refreshSidebarWidth,
   showToast,
   getDocumentId: () => activeDocumentId,
+});
+aiAssistantController = createAiAssistant({
+  elements,
+  editor: editorUi.editor,
+  documentStorage,
+  getActiveDocument: () => documents.find((document) => document.id === activeDocumentId),
+  prepareAiRequest: () => documentController.flushSave(),
+  showToast,
 });
 
 document.addEventListener("keydown", (event) => {

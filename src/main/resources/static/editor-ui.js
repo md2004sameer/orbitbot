@@ -1,8 +1,8 @@
-import { Editor, closeHistory } from "./vendor/editor.js?v=31";
-import { createEditorExtensions } from "./editor-extensions.js?v=31";
+import { AllSelection, Editor, EditorState, TextSelection, closeHistory, createDocument } from "./vendor/editor.js?v=34";
+import { createEditorExtensions } from "./editor-extensions.js?v=34";
 import { slashCommands, commandIcon } from "./editor-commands.js?v=31";
 import { createEditorInsertions } from "./editor-insertions.js?v=31";
-import { positionPopup, visualBounds, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=31";
+import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=31";
 
 let elements;
 let textEditor;
@@ -637,13 +637,13 @@ function positionFormattingToolbar() {
   const { from, to } = textEditor.state.selection;
   const start = textEditor.view.coordsAtPos(from);
   const end = textEditor.view.coordsAtPos(to);
-  const viewport = visualBounds();
-  elements.toolbar.style.maxWidth = `${viewport.width - 24}px`;
+  const bounds = workspaceBounds(elements.workspace);
+  elements.toolbar.style.maxWidth = `${Math.max(0, bounds.width - 24)}px`;
   const toolbarBounds = elements.toolbar.getBoundingClientRect();
   positionPopup(elements.toolbar, {
     left: (start.left + end.right) / 2 - toolbarBounds.width / 2,
     top: Math.min(start.top, end.top), bottom: Math.max(start.bottom, end.bottom),
-  }, { above: true });
+  }, { bounds, above: true });
 }
 
 function updateFormattingToolbar() {
@@ -653,6 +653,9 @@ function updateFormattingToolbar() {
     return;
   }
 
+  const selection = textEditor.state.selection;
+  elements.toolbar.querySelector(".toolbar-ai-actions").hidden =
+    !(selection instanceof TextSelection || selection instanceof AllSelection);
   window.clearTimeout(toolbarHideTimer);
   elements.toolbar.hidden = false;
   elements.toolbar.setAttribute("aria-hidden", "false");
@@ -743,7 +746,7 @@ function bindFormattingToolbar() {
   );
 
   elements.toolbar.addEventListener("mousedown", (event) => {
-    if (!event.target.closest("input")) {
+    if (!event.target.closest("input, select")) {
       event.preventDefault();
     }
   });
@@ -1057,6 +1060,7 @@ textEditor = new Editor({
   },
   onBlur() {
     window.setTimeout(() => {
+      if (textEditor.isFocused) return;
       if (!elements.toolbar.contains(document.activeElement)) {
         hideFormattingToolbar();
       }
@@ -1103,6 +1107,15 @@ observeEditorLayout(elements, () => {
 
   return {
     editor: textEditor,
+    loadDocument(content, switched) {
+      const doc = createDocument(content, textEditor.schema, textEditor.options.parseOptions);
+      if (!switched && textEditor.state.doc.eq(doc)) return false;
+      // Let editor plugins repair the incoming content before resetting history.
+      textEditor.chain().setMeta("addToHistory", false).setContent(doc, { emitUpdate: false }).run();
+      const loaded = textEditor.state;
+      textEditor.view.updateState(EditorState.create({ doc: loaded.doc, plugins: loaded.plugins }));
+      return true;
+    },
     hideBlockControls,
     hideFormattingToolbar,
     hideTableControls,

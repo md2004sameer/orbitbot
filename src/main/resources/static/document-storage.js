@@ -1,9 +1,9 @@
 const LOCAL_DRAFT_PREFIX = "squareone.document-draft.v2:";
 const LOCAL_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-async function fetchWithTimeout(url, options = {}) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 12000);
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
     // Consume the body under the same deadline as the connection.
@@ -175,9 +175,10 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
 
   async function request(url, options = {}) {
     const method = (options.method || "GET").toUpperCase();
+    const { timeoutMs = 12000, ...requestOptions } = options;
     const headers = {
-      ...(options.body && !(options.body instanceof URLSearchParams) ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
+      ...(requestOptions.body && !(requestOptions.body instanceof URLSearchParams) ? { "Content-Type": "application/json" } : {}),
+      ...requestOptions.headers,
     };
     if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
       if (!csrfToken) {
@@ -193,10 +194,10 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
     }
 
     const { response, body } = await fetchWithTimeout(url, {
-      ...options,
+      ...requestOptions,
       method,
       headers,
-    });
+    }, timeoutMs);
 
     if (!response.ok) {
       let message = `Request failed (${response.status})`;

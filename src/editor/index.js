@@ -1,4 +1,4 @@
-export { Editor, mergeAttributes, Node } from "@tiptap/core";
+export { Editor, createDocument, mergeAttributes, Node } from "@tiptap/core";
 export { StarterKit } from "@tiptap/starter-kit";
 export { Underline } from "@tiptap/extension-underline";
 export { Link } from "@tiptap/extension-link";
@@ -10,3 +10,5 @@ export { Table, TableRow, TableCell, TableHeader } from "@tiptap/extension-table
 export { Details, DetailsSummary, DetailsContent } from "@tiptap/extension-details";
 export { Image } from "@tiptap/extension-image";
 export { closeHistory } from "@tiptap/pm/history";
+export { AllSelection, EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+export { Decoration, DecorationSet } from "@tiptap/pm/view";

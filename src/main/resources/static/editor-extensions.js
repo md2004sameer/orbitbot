@@ -2,7 +2,7 @@ import {
   mergeAttributes, Node, StarterKit, Underline, Link, TextStyle, Color,
   Highlight, Placeholder, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader,
   Details, DetailsSummary, DetailsContent, Image,
-} from "./vendor/editor.js?v=31";
+} from "./vendor/editor.js?v=34";
 
 const Callout = Node.create({
   name: "callout",

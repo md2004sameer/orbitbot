@@ -35,6 +35,8 @@ import com.squareone.security.GuestSessionService;
 import com.squareone.service.DocumentOwner;
 import com.squareone.service.DocumentExportService;
 import com.squareone.service.DocumentService;
+import com.squareone.service.DeepSeekAiService;
+import com.squareone.util.DocumentContentText;
 import com.squareone.service.WhatsAppShareService;
 
 @RestController
@@ -46,18 +48,21 @@ public class DocumentController {
     private final WhatsAppShareService whatsAppShareService;
     private final GuestSessionService guestSessionService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final DeepSeekAiService aiService;
 
     public DocumentController(
             DocumentService documentService,
             DocumentExportService documentExportService,
             WhatsAppShareService whatsAppShareService,
             GuestSessionService guestSessionService,
-            org.springframework.jdbc.core.JdbcTemplate jdbc) {
+            org.springframework.jdbc.core.JdbcTemplate jdbc,
+            DeepSeekAiService aiService) {
         this.documentService = documentService;
         this.documentExportService = documentExportService;
         this.whatsAppShareService = whatsAppShareService;
         this.guestSessionService = guestSessionService;
         this.jdbc = jdbc;
+        this.aiService = aiService;
     }
 
     @PostMapping
@@ -144,6 +149,51 @@ public class DocumentController {
                 id, resolveOwner(principal, session), request.title(), request.content(), request.contentJson(), request.revision()));
     }
 
+    @PostMapping("/{id}/ai")
+    public ResponseEntity<AiResponse> askAi(
+            @PathVariable String id,
+            @Valid @RequestBody AiRequest request,
+            @AuthenticationPrincipal AppUserDetails principal,
+            HttpSession session) {
+        DocumentOwner owner = resolveOwner(principal, session);
+        Document document = documentService.getDocument(id, owner);
+        if (request.revision() != null && document.getRevision() != request.revision()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+        String documentText = DocumentContentText.toPlainText(document.getContent());
+        if (documentText.length() > 50000) documentText = documentText.substring(0, 50000);
+        String authorizedDocumentText = documentText;
+        String scope = request.scope() == null ? "document" : request.scope();
+        if (("selected".equals(scope) || "section".equals(scope))
+                && (request.selectedText() == null || request.selectedText().isBlank())) {
+            return ResponseEntity.badRequest().build();
+        }
+        DeepSeekAiService.AiResult result = aiService.respond(
+                document.getTitle(),
+                documentText,
+                request.selectedText(),
+                scope,
+                request.instruction(),
+                request.conversation().stream()
+                        .map(message -> new DeepSeekAiService.ConversationMessage(message.role(), message.content()))
+                        .toList());
+        Document latest = documentService.getDocument(id, owner);
+        if (latest.getRevision() != document.getRevision()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+        String editableText = "document".equals(scope) ? authorizedDocumentText : request.selectedText();
+        List<AiEditResponse> changes = result.changes().stream()
+                .filter(change -> {
+                    if ("cursor".equals(scope)) {
+                        return change.anchor().isEmpty() && !change.replacement().isBlank();
+                    }
+                    return countOccurrences(editableText, change.anchor()) == 1;
+                })
+                .map(change -> new AiEditResponse(change.anchor(), change.replacement(), change.summary()))
+                .toList();
+        return ResponseEntity.ok(new AiResponse(result.answer(), changes, document.getRevision()));
+    }
+
     @PutMapping("/{id}/organization")
     public DocumentResponse updateDocumentOrganization(
             @PathVariable String id,
@@ -225,6 +275,12 @@ public class DocumentController {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
     }
 
+    @ExceptionHandler(DeepSeekAiService.AiUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleAiUnavailable(DeepSeekAiService.AiUnavailableException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("message", exception.getMessage()));
+    }
+
     public record CreateRequest(@Size(max=160) String title, @Size(max=5000000) String content,
             Map<String,Object> contentJson, @Size(max=36) String workspaceId) {}
     public record DocumentRequest(@NotNull @Size(max=160) String title, @NotNull @Size(max=5000000) String content,
@@ -234,6 +290,23 @@ public class DocumentController {
     public record AppearanceRequest(@Size(max=32) String icon,
             @Size(max=2048) @Pattern(regexp="^(https?://[^\\s]+|/[^/][^\\s]*|)$") String coverRef, @Min(0) Long rowVersion) {}
     public record RestoreVersionRequest(@NotNull @Min(1) Long revision) {}
+    public record AiRequest(
+            @NotBlank @Size(max=4000) String instruction,
+            @Size(max=10000) String selectedText,
+            @Pattern(regexp="selected|section|document|cursor") String scope,
+            @NotNull @Min(1) Long revision,
+            @Size(max=8) List<@Valid AiConversationMessage> conversation) {
+        public List<AiConversationMessage> conversation() {
+            return conversation == null ? List.of() : conversation.stream()
+                    .filter(message -> message.role() != null && message.content() != null)
+                    .limit(8).toList();
+        }
+    }
+    public record AiConversationMessage(
+            @Pattern(regexp="user|assistant") String role,
+            @NotBlank @Size(max=4000) String content) {}
+    public record AiEditResponse(String anchor, String replacement, String summary) {}
+    public record AiResponse(String answer, List<AiEditResponse> changes, long revision) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
         static VersionSummary from(DocumentVersion version) {
             return new VersionSummary(version.getId(), version.getRevision(), version.getTitle(), version.getCreatedAt(), version.getEditorUserId(), version.getReason());
@@ -251,6 +324,16 @@ public class DocumentController {
         return principal == null
                 ? DocumentOwner.guest(guestSessionService.getOrCreateGuestId(session))
                 : DocumentOwner.user(principal.userId());
+    }
+
+    private int countOccurrences(String content, String target) {
+        if (content == null || target == null || target.isBlank()) return 0;
+        int count = 0;
+        for (int position = content.indexOf(target); position >= 0; position = content.indexOf(target, position + 1)) {
+            count++;
+            if (count > 1) return count;
+        }
+        return count;
     }
 
     private DocumentResponse toResponse(Document document) {

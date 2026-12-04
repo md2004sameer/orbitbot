@@ -3,10 +3,16 @@ import { test, expect } from '@playwright/test';
 async function openNavigation(page) {
   const toggle = page.locator('#sidebar-toggle');
   if ((await page.viewportSize()).width <= 760) {
-    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    if (await toggle.isVisible()) {
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    } else {
+      await page.locator('#search-toggle').click();
+    }
   } else {
     if (await toggle.isVisible()) {
       while (await toggle.getAttribute('data-mode') !== 'expanded') await toggle.click();
+    } else if (await toggle.getAttribute('data-mode') !== 'expanded') {
+      await page.keyboard.press('Control+Backslash');
     }
   }
 }
@@ -285,6 +291,186 @@ test('dropdown insertion works from slash and toolbar, and whole-block reorderin
   await editor.press('ControlOrMeta+End');
   await page.getByRole('button', { name: 'Insert dropdown', exact: true }).click();
   await expect(editor.locator('summary')).toHaveCount(2);
+});
+
+test('AI Assistant opens from the writing dock and supports selected text', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 820 });
+  await note(page, '<p>Improve this sentence.</p>');
+  await page.locator('#ai-assistant-button').click();
+  await expect(page.locator('#ai-assistant-panel')).toBeVisible();
+  await expect(page.locator('#ai-assistant-context')).toContainText('this document');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ai-assistant-panel')).toBeHidden();
+
+  const editor = page.locator('#content-input');
+  await editor.locator('p').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await expect(page.locator('#formatting-toolbar')).toBeVisible();
+  await page.locator('[data-ai-ask]').click();
+  await expect(page.locator('#ai-assistant-panel')).toBeVisible();
+  await expect(page.locator('#ai-assistant-context')).toContainText('selected text');
+});
+
+test('AI edits stay reviewable, use the existing editor transaction, and can be undone', async ({ page }) => {
+  const entry = await note(page, '<p>Improve this sentence.</p>');
+  let requestBody;
+  await page.route('**/api/documents/*/ai', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answer: 'I made the sentence more polished.',
+        revision: entry.revision,
+        changes: [{
+          anchor: 'Improve this sentence.',
+          replacement: 'Please refine this sentence.',
+          summary: 'A more natural phrasing',
+        }],
+      }),
+    });
+  });
+
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-assistant-input').fill('Rewrite this sentence more naturally.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('#ai-assistant-messages')).toContainText('I made the sentence more polished.');
+  expect(requestBody.conversation).toEqual([]);
+  await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
+  await page.locator('#ai-assistant-close').click();
+  await page.locator('#ai-assistant-button').click();
+  await expect(page.locator('.ai-review-card')).toBeVisible();
+  await page.locator('.ai-review-controls button').filter({ hasText: 'Accept' }).click();
+  await expect(page.locator('#content-input')).toContainText('Please refine this sentence.');
+  await saved(page);
+  await page.locator('.tiptap-content p').click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
+});
+
+test('selection actions review edits inline and undo keeps earlier typing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const entry = await note(page, '<p><strong>Draft copy.</strong></p>');
+  const paragraph = page.locator('.tiptap-content p');
+  const editor = page.getByRole('textbox', { name: 'Document body', exact: true });
+  const toolbar = page.locator('#formatting-toolbar');
+  const requests = [];
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    requests.push(request);
+    await route.fulfill({ json: {
+      changes: [{ anchor: request.selectedText, replacement: 'Clear copy.', summary: 'Clarify the wording' }],
+    } });
+  });
+
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Typed.');
+  await page.keyboard.press('ControlOrMeta+a');
+  await toolbar.getByRole('button', { name: 'Improve', exact: true }).click();
+  const review = paragraph.locator('.ai-inline-review');
+  await expect(review.locator('.ai-inline-replacement')).toHaveText('Clear copy.');
+  await expect(paragraph.locator('.ai-inline-original')).toHaveText('Draft copy. Typed.');
+  await expect(page.locator('#ai-assistant-panel')).toBeHidden();
+  expect(requests[0]).toMatchObject({ scope: 'selected', selectedText: 'Draft copy. Typed.', conversation: [] });
+  expect(requests[0].instruction).toContain('Improve');
+  const beforeAccept = await (await page.request.get(`/api/documents/${entry.id}`)).json();
+  expect(beforeAccept.content).toContain('Draft copy. Typed.');
+  expect(beforeAccept.content).not.toContain('Clear copy.');
+  await review.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(paragraph.locator('strong')).toContainText('Clear copy.');
+  await expect(review).toHaveCount(0);
+  await saved(page);
+  const afterAccept = await (await page.request.get(`/api/documents/${entry.id}`)).json();
+  expect(afterAccept.content).toBe('<p><strong>Clear copy.</strong></p>');
+  await paragraph.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(paragraph).toHaveText('Draft copy. Typed.');
+  await expect(editor).toBeFocused();
+
+  await paragraph.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await toolbar.getByRole('combobox', { name: 'Change tone' }).selectOption('friendly');
+  await expect(review).toBeVisible();
+  expect(requests[1].instruction).toContain('friendly tone');
+  await review.getByRole('button', { name: 'Reject' }).click();
+  await expect(paragraph).toHaveText('Draft copy. Typed.');
+  await expect(editor).toBeFocused();
+
+  await paragraph.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await toolbar.getByRole('button', { name: 'Shorten', exact: true }).click();
+  await expect(review).toBeVisible();
+  expect(requests[2].instruction).toContain('Shorten');
+  await review.getByRole('button', { name: 'Reject' }).click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraph).toHaveText('Draft copy.');
+});
+
+test('inline proposals track separate blocks and expire when the target changes', async ({ page }) => {
+  await note(page, '<p>First draft.</p><p>Second draft.</p>');
+  const paragraphs = page.locator('.tiptap-content p');
+  await page.route('**/api/documents/*/ai', async (route) => {
+    await route.fulfill({ json: {
+      changes: [
+        { anchor: 'First draft.', replacement: 'First revision, with a longer edit.' },
+        { anchor: 'Second draft.', replacement: 'Second revision.' },
+      ],
+    } });
+  });
+  await paragraphs.first().click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Improve', exact: true }).click();
+  await expect(page.locator('.ai-inline-review')).toHaveCount(2);
+  await paragraphs.first().getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(paragraphs.last().locator('.ai-inline-review')).toBeVisible();
+  await expect(paragraphs.last().locator('.ai-inline-original')).toHaveText('Second draft.');
+
+  await paragraphs.last().locator('.ai-inline-original').click();
+  await page.keyboard.type('x');
+  await expect(page.locator('.ai-inline-review')).toHaveCount(0);
+  await expect(paragraphs.last()).toContainText('x');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraphs.first()).toHaveText('First revision, with a longer edit.');
+  await expect(paragraphs.last()).toHaveText('Second draft.');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraphs.first()).toHaveText('First draft.');
+});
+
+test('@bot opens the assistant with the instruction removed from the document', async ({ page }) => {
+  await note(page, '<p>Draft paragraph.</p>');
+  const paragraph = page.locator('.tiptap-content p');
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' @bot make this more concise');
+  await expect(page.locator('#ai-assistant-panel')).toBeVisible();
+  await expect(page.locator('#ai-assistant-input')).toHaveValue('make this more concise');
+  await expect(paragraph).toHaveText('Draft paragraph.');
+  await expect(page.locator('#ai-assistant-context')).toContainText('current paragraph');
+});
+
+test('@bot can propose insertion at an empty writing cursor', async ({ page }) => {
+  const entry = await note(page, '<p></p>');
+  await page.route('**/api/documents/*/ai', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        answer: 'Here is an opening you can review.',
+        revision: entry.revision,
+        changes: [{ anchor: '', replacement: 'A thoughtful opening.', summary: 'Start the document' }],
+      }),
+    });
+  });
+  await page.locator('.tiptap-content p').click();
+  await page.keyboard.type('@bot write a useful introduction');
+  await expect(page.locator('#ai-assistant-panel')).toBeVisible();
+  await expect(page.locator('#ai-assistant-context')).toContainText('cursor');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-review-card')).toContainText('A thoughtful opening.');
+  await page.locator('.ai-review-controls button').filter({ hasText: 'Accept' }).click();
+  await expect(page.locator('.tiptap-content')).toContainText('A thoughtful opening.');
 });
 
 test('toolbar follows the actual workspace, wide mode expands, and focus restores sidebar state', async ({ page }) => {

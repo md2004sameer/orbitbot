@@ -652,14 +652,22 @@ export function createDocumentUi({
     result?.click();
   }
 
+  let renderedDocumentId = null;
+
   function renderEditor() {
     const activeDocument = getDocuments().find(
       (entry) => entry.id === getActiveDocumentId(),
     );
     const editorUi = getEditorUi();
     const hasDocument = Boolean(activeDocument);
+    const documentId = activeDocument?.id ?? null;
+    const replaced = editorUi.loadDocument(
+      editorContentFromStored(activeDocument?.content || ""),
+      documentId !== renderedDocumentId,
+    );
+    renderedDocumentId = documentId;
     editorUi.syncDocument();
-    onEditorStateChange();
+    onEditorStateChange(replaced);
     elements.workspaceLoading.hidden = true;
     document.querySelectorAll("[data-workspace-control]").forEach((control) => { control.disabled = false; });
     elements.workspaceError.hidden = true;
@@ -679,7 +687,6 @@ export function createDocumentUi({
     if (!activeDocument) {
       document.querySelector("#document-cover").hidden = true;
       elements.title.value = "";
-      editorUi.editor.commands.setContent("", { emitUpdate: false });
       editorUi.updateWordCount();
       editorUi.hideFormattingToolbar();
       updateBreadcrumb(null);
@@ -692,10 +699,6 @@ export function createDocumentUi({
     cover.hidden = !activeDocument.coverRef;
     if (activeDocument.coverRef) cover.src = activeDocument.coverRef;
     else cover.removeAttribute("src");
-    editorUi.editor.commands.setContent(
-      editorContentFromStored(activeDocument.content || ""),
-      { emitUpdate: false },
-    );
     editorUi.hideFormattingToolbar();
     elements.date.textContent = `Last edited ${formatDate(activeDocument.updatedAt)}`;
     editorUi.updateWordCount();

@@ -38,6 +38,51 @@
   color: var(--ink);
 }
 
+.toolbar-ai-actions {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  border-top: 1px solid var(--floating-border);
+  padding-top: 4px;
+}
+
+.toolbar-ai-actions[hidden] {
+  display: none;
+}
+
+.toolbar-ai,
+.toolbar-ai-tone {
+  width: auto;
+  min-height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent-dark);
+  font: 600 12px var(--sans);
+}
+
+.toolbar-ai-tone {
+  padding-right: 2px;
+  cursor: pointer;
+}
+
+.toolbar-ai-ask {
+  margin-left: auto;
+}
+
+.toolbar-ai:disabled,
+.toolbar-ai-tone:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+@media (max-width: 480px) {
+  .toolbar-button:not(.toolbar-ai) {
+    width: 27px;
+  }
+}
+
 .toolbar-heading {
   width: 31px;
   color: var(--muted);

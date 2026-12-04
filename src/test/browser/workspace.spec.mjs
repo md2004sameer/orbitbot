@@ -3,9 +3,17 @@ import { test, expect } from '@playwright/test';
 async function openNavigation(page) {
   const toggle = page.locator('#sidebar-toggle');
   if ((await page.viewportSize()).width <= 760) {
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    if (await toggle.isVisible()) {
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    } else {
+      await page.locator('#search-toggle').click();
+    }
   } else {
-    while (await toggle.getAttribute('data-mode') !== 'expanded') await toggle.click();
+    if (await toggle.isVisible()) {
+      while (await toggle.getAttribute('data-mode') !== 'expanded') await toggle.click();
+    } else if (await toggle.getAttribute('data-mode') !== 'expanded') {
+      await page.keyboard.press('Control+Backslash');
+    }
   }
 }
 
@@ -618,6 +626,7 @@ test('rich formatting, version previews, restore and document details work toget
   await expect(page.locator('#editor u')).toHaveText('Underlined text');
   await expect(page.locator('#editor a')).toHaveAttribute('href', 'https://example.com');
   await expect(page.locator('#editor td')).toHaveCount(2);
+  await expect(page.locator('#title-input')).toHaveValue('Original rich note');
   await page.locator('#title-input').fill('Later rich note');
   await saved(page);
   await page.getByLabel('Share and export document', { exact: true }).click();
