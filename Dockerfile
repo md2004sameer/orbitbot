@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY scripts ./scripts
 COPY src/editor ./src/editor
+COPY src/analytics ./src/analytics
 RUN mkdir -p src/main/resources/static/vendor && npm run build:editor
 
 FROM eclipse-temurin:21-jdk-alpine AS build
