@@ -27,8 +27,8 @@ function markdownInline(schema, value) {
   while ((match = pattern.exec(value)) !== null) {
     if (match.index > cursor) content.push(schema.text(value.slice(cursor, match.index)));
     const token = match[0];
-    if (match[2]) {
-      content.push({ type: "image", attrs: { src: match[3], alt: match[2], title: null } });
+    if (token.startsWith("![") && match[3]) {
+      content.push(schema.node("image", { src: match[3], alt: match[2], title: null }));
     } else if (match[4]) {
       content.push(schema.text(match[4], [schema.marks.link.create({
         href: match[5],
@@ -46,14 +46,12 @@ function markdownInline(schema, value) {
     cursor = pattern.lastIndex;
   }
   if (cursor < value.length) content.push(schema.text(value.slice(cursor)));
-  return content.filter((node) => node?.text !== "" || node?.type === "image");
+  return content.filter((node) => node.isText ? node.text.length > 0 : node.type.name === "image");
 }
 
-function markdownToTiptapNodes(schema, markdown) {
+function parseMarkdown(schema, markdown) {
   const value = markdown.replace(/\r\n?/gu, "\n").trim();
-  if (!value) return null;
   const hasBlocks = /^(#{1,3}\s|[-*]\s+\[[ xX]\]\s|[-*+]\s+|>\s|\d+[.)]\s+|```|<details|\|.+\|)/mu.test(value);
-  if (!hasBlocks) return null;
 
   const blocks = [];
   const lines = value.split("\n");
@@ -170,33 +168,115 @@ function markdownToTiptapNodes(schema, markdown) {
     paragraph();
   }
 
-  return blocks.map((node) => {
+  const nodes = blocks.map((node) => {
     try { return schema.nodeFromJSON(node.toJSON()); } catch { return null; }
   }).filter(Boolean);
+  return { nodes, hasBlocks };
+}
+
+function markdownTextContent(node) {
+  let content = document.createTextNode(node.text);
+  for (const mark of node.marks) {
+    let wrapper;
+    if (mark.type.name === "bold") wrapper = document.createElement("strong");
+    else if (mark.type.name === "italic") wrapper = document.createElement("em");
+    else if (mark.type.name === "code") wrapper = document.createElement("code");
+    else if (mark.type.name === "link") {
+      wrapper = document.createElement("a");
+      wrapper.href = mark.attrs.href;
+      wrapper.target = "_blank";
+      wrapper.rel = "noopener noreferrer nofollow";
+    }
+    if (wrapper) {
+      wrapper.append(content);
+      content = wrapper;
+    }
+  }
+  return content;
+}
+
+function renderMarkdownNode(parent, node) {
+  const name = node.type.name;
+  if (name === "text") {
+    parent.append(markdownTextContent(node));
+    return;
+  }
+  if (name === "image") {
+    const image = document.createElement("img");
+    image.src = node.attrs.src;
+    image.alt = node.attrs.alt || "";
+    if (node.attrs.title) image.title = node.attrs.title;
+    parent.append(image);
+    return;
+  }
+
+  const tags = {
+    paragraph: "p",
+    heading: `h${node.attrs.level}`,
+    codeBlock: "pre",
+    table: "table",
+    tableRow: "tr",
+    tableHeader: "th",
+    tableCell: "td",
+    taskList: "ul",
+    taskItem: "li",
+    bulletList: "ul",
+    orderedList: "ol",
+    listItem: "li",
+    blockquote: "blockquote",
+    callout: "blockquote",
+  };
+  const tag = tags[name];
+  if (!tag) {
+    node.forEach((child) => renderMarkdownNode(parent, child));
+    return;
+  }
+
+  const element = document.createElement(tag);
+  if (name === "codeBlock") {
+    const code = document.createElement("code");
+    code.textContent = node.textContent;
+    element.append(code);
+  } else if (name === "orderedList" && node.attrs.start > 1) {
+    element.start = node.attrs.start;
+  } else if (name === "taskList") {
+    element.className = "ai-markdown-task-list";
+  } else if (name === "callout") {
+    element.className = "ai-markdown-callout";
+  } else if (name === "taskItem") {
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = node.attrs.checked;
+    checkbox.disabled = true;
+    element.append(checkbox, document.createTextNode(" "));
+  }
+
+  node.forEach((child) => renderMarkdownNode(element, child));
+  parent.append(element);
 }
 
 function replaceText(transaction, { range: { from, to }, replacement }) {
-  const structured = markdownToTiptapNodes(transaction.doc.type.schema, replacement);
-  if (structured) {
-    let start = from;
-    let end = to;
-    if (from === to) {
-      const $from = transaction.doc.resolve(from);
-      if ($from.depth > 0) {
-        start = $from.pos;
-        end = $from.pos;
-      }
-    } else {
-      try {
-        const $from = transaction.doc.resolve(from);
-        const $to = transaction.doc.resolve(to);
-        if ($from.depth > 0) start = $from.before(1);
-        if ($to.depth > 0) end = $to.after(1);
-      } catch {
-        // Keep the exact range if it cannot be mapped to enclosing blocks.
-      }
+  const parsed = parseMarkdown(transaction.doc.type.schema, replacement);
+  if (parsed.hasBlocks && parsed.nodes.length) {
+    const { nodes: structured } = parsed;
+    const $from = transaction.doc.resolve(from);
+    const $to = transaction.doc.resolve(to);
+    if ($from.parent.isTextblock && $from.sameParent($to)) {
+      const startOffset = $from.parentOffset;
+      const endOffset = $to.parentOffset;
+      const parent = $from.parent;
+      const before = parent.copy(parent.content.cut(0, startOffset));
+      const after = parent.copy(parent.content.cut(endOffset));
+      const blockStart = $from.before($from.depth);
+      const blockEnd = $to.after($to.depth);
+      const blocks = [];
+      if (before.content.size > 0) blocks.push(before);
+      blocks.push(...structured);
+      if (after.content.size > 0) blocks.push(after);
+      if (blocks.length) transaction.replaceWith(blockStart, blockEnd, blocks);
+      return;
     }
-    transaction.replaceWith(start, end, structured);
+    transaction.replaceWith(from, to, structured);
     return;
   }
   const lines = replacement.split("\n");
@@ -216,132 +296,9 @@ function replaceText(transaction, { range: { from, to }, replacement }) {
   transaction.replaceWith(from, to, content);
 }
 
-function renderMarkdownText(container, value) {
-  const lines = value.replace(/\r\n?/gu, "\n").split("\n");
-  let index = 0;
-  let paragraph = [];
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    const node = document.createElement("p");
-    node.textContent = paragraph.join(" ");
-    container.append(node);
-    paragraph = [];
-  };
-
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      flushParagraph();
-      index += 1;
-      continue;
-    }
-    const heading = /^(#{1,3})\s+(.+)$/u.exec(line);
-    if (heading) {
-      flushParagraph();
-      const node = document.createElement(`h${heading[1].length}`);
-      node.textContent = heading[2];
-      container.append(node);
-      index += 1;
-      continue;
-    }
-    if (line.startsWith("```")) {
-      flushParagraph();
-      index += 1;
-      const code = [];
-      while (index < lines.length && !lines[index].startsWith("```")) code.push(lines[index++]);
-      if (index < lines.length) index += 1;
-      const node = document.createElement("pre");
-      const copy = document.createElement("code");
-      copy.textContent = code.join("\n");
-      node.append(copy);
-      container.append(node);
-      continue;
-    }
-    if (/^\|.+\|$/u.test(line)) {
-      flushParagraph();
-      const table = document.createElement("table");
-      let rowIndex = 0;
-      while (index < lines.length && /^\|.+\|$/u.test(lines[index])) {
-        if (/^\|[\s:-]+\|/u.test(lines[index])) { index += 1; continue; }
-        const cells = lines[index].split("|").slice(1, -1).map((cell) => cell.trim());
-        const row = document.createElement("tr");
-        cells.forEach((cell) => {
-          const node = document.createElement(rowIndex === 0 ? "th" : "td");
-          node.textContent = cell;
-          row.append(node);
-        });
-        table.append(row);
-        rowIndex += 1;
-        index += 1;
-      }
-      container.append(table);
-      continue;
-    }
-    const task = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(line);
-    if (task) {
-      flushParagraph();
-      const list = document.createElement("ul");
-      list.className = "ai-markdown-task-list";
-      while (index < lines.length) {
-        const item = /^[-*]\s+\[([ xX])\]\s+(.+)$/u.exec(lines[index]);
-        if (!item) break;
-        const entry = document.createElement("li");
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = item[1].toLowerCase() === "x";
-        checkbox.disabled = true;
-        entry.append(checkbox, document.createTextNode(` ${item[2]}`));
-        list.append(entry);
-        index += 1;
-      }
-      container.append(list);
-      continue;
-    }
-    const listItem = /^[-*+]\s+(.+)$/u.exec(line);
-    if (listItem) {
-      flushParagraph();
-      const list = document.createElement("ul");
-      while (index < lines.length) {
-        const item = /^[-*+]\s+(.+)$/u.exec(lines[index]);
-        if (!item) break;
-        const entry = document.createElement("li");
-        entry.textContent = item[1];
-        list.append(entry);
-        index += 1;
-      }
-      container.append(list);
-      continue;
-    }
-    if (/^\d+[.)]\s+(.+)$/u.test(line)) {
-      flushParagraph();
-      const list = document.createElement("ol");
-      while (index < lines.length) {
-        const item = /^\d+[.)]\s+(.+)$/u.exec(lines[index]);
-        if (!item) break;
-        const entry = document.createElement("li");
-        entry.textContent = item[1];
-        list.append(entry);
-        index += 1;
-      }
-      container.append(list);
-      continue;
-    }
-    if (line.startsWith("> ")) {
-      flushParagraph();
-      const quote = document.createElement("blockquote");
-      const parts = [];
-      while (index < lines.length && /^>\s?/u.test(lines[index])) {
-        parts.push(lines[index].replace(/^>\s?/u, ""));
-        index += 1;
-      }
-      quote.textContent = parts.join(" ");
-      container.append(quote);
-      continue;
-    }
-    paragraph.push(line.trim());
-    index += 1;
-  }
-  flushParagraph();
+function renderMarkdownText(container, value, schema) {
+  const { nodes } = parseMarkdown(schema, value);
+  for (const node of nodes) renderMarkdownNode(container, node);
 }
 
 export function createAiAssistant({
@@ -488,7 +445,7 @@ export function createAiAssistant({
     if (role === "assistant") {
       const body = document.createElement("div");
       body.className = "ai-message-body";
-      renderMarkdownText(body, text);
+      renderMarkdownText(body, text, editor.state.doc.type.schema);
       message.append(body);
     } else {
       const body = document.createElement("p");

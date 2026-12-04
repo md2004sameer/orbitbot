@@ -324,7 +324,7 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        answer: 'I made the sentence more polished.',
+        answer: '## Done\n\nI made **the sentence** more polished.',
         revision: entry.revision,
         usage: { remainingRequests: 4, dailyRequestLimit: 5, resetsAt: new Date(Date.now() + 3600000).toISOString() },
         changes: [{
@@ -340,6 +340,8 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
   await page.locator('#ai-assistant-input').fill('Rewrite this sentence more naturally.');
   await page.locator('#ai-assistant-input').press('Enter');
   await expect(page.locator('#ai-assistant-messages')).toContainText('I made the sentence more polished.');
+  await expect(page.locator('.ai-message-body h2')).toHaveText('Done');
+  await expect(page.locator('.ai-message-body strong')).toHaveText('the sentence');
   await expect(page.locator('#ai-assistant-usage')).toContainText('4 of 5 daily AI requests remaining');
   expect(requestBody.conversation).toEqual([]);
   await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
@@ -352,6 +354,40 @@ test('AI edits stay reviewable, use the existing editor transaction, and can be 
   await page.locator('.tiptap-content p').click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#content-input')).toContainText('Improve this sentence.');
+});
+
+test('structured inline edits preserve text outside the selected range', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await note(page, '<p>Before Middle after.</p>');
+  const paragraph = page.locator('.tiptap-content p');
+  await paragraph.click();
+  await page.keyboard.press('Home');
+  for (let index = 0; index < 7; index += 1) {
+    await page.keyboard.press('ArrowRight');
+  }
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press('Shift+ArrowRight');
+  }
+  await page.route('**/api/documents/*/ai', async (route) => {
+    await route.fulfill({ json: {
+      changes: [{
+        anchor: 'Middle',
+        replacement: '## **Revised**\n\nA second block.',
+        summary: 'Turn the selection into blocks',
+      }],
+    } });
+  });
+
+  await page.locator('#formatting-toolbar').getByRole('button', { name: 'Improve', exact: true }).click();
+  const review = page.locator('.ai-inline-review');
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.locator('.tiptap-content')).toContainText('Before');
+  await expect(page.locator('.tiptap-content h2 strong')).toHaveText('Revised');
+  await expect(page.locator('.tiptap-content')).toContainText('A second block.');
+  await expect(page.locator('.tiptap-content')).toContainText('after.');
+  await expect(page.locator('.tiptap-content')).not.toContainText('Middle');
+  await saved(page);
 });
 
 test('selection actions review edits inline and undo keeps earlier typing', async ({ page }) => {
