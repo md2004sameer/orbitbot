@@ -75,6 +75,9 @@ export function createDocumentUi({
   }
 
   function updateBreadcrumb(documentEntry) {
+    if (!elements.breadcrumbTrail) {
+      return;
+    }
     elements.breadcrumbTrail.replaceChildren();
     const workspace = document.createElement("button");
     workspace.type = "button";
@@ -701,21 +704,22 @@ export function createDocumentUi({
     if (!activeDocument) {
       document.querySelector("#document-cover").hidden = true;
       elements.title.value = "";
-      editorUi.updateWordCount();
+      editorUi.updateWritingStats();
       editorUi.hideFormattingToolbar();
       updateBreadcrumb(null);
       clearDocumentOutline();
       return;
     }
 
-    elements.title.value = activeDocument.title || "";
+    const title = activeDocument.title;
+    elements.title.value = title?.trim() && title !== "Untitled" ? title : "";
     const cover = document.querySelector("#document-cover");
     cover.hidden = !activeDocument.coverRef;
     if (activeDocument.coverRef) cover.src = activeDocument.coverRef;
     else cover.removeAttribute("src");
     editorUi.hideFormattingToolbar();
     elements.date.textContent = `Last edited ${formatDate(activeDocument.updatedAt)}`;
-    editorUi.updateWordCount();
+    editorUi.updateWritingStats();
     showDocumentOutline(activeDocument);
   }
 

@@ -103,7 +103,12 @@ test('home opens, creates a document, and shows recent notes and favorites', asy
   await expect(page.getByRole('link', { name: 'OrbitBot home', exact: true })).toBeVisible();
   await expect(page.locator('#home-empty')).toBeVisible();
   await page.locator('#welcome-create').click();
-  await page.locator('#title-input').fill('My first note');
+  const title = page.getByRole('textbox', { name: 'Document title', exact: true });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('');
+  await expect(title).toHaveAttribute('placeholder', 'Untitled');
+  await page.keyboard.type('My first note');
+  await expect(title).toHaveValue('My first note');
   await page.locator('.tiptap-content').fill('A thought to return to.');
   await saved(page);
   await openNavigation(page);
@@ -122,6 +127,44 @@ test('home opens, creates a document, and shows recent notes and favorites', asy
   await page.locator('#home-recent .home-document-open').click();
   await expect(page.locator('#title-input')).toHaveValue('My first note');
   await expect(page.locator('#home-favorites')).toContainText('My first note');
+});
+
+test('untitled notes display a placeholder and export using the first line without renaming the note', async ({ page }) => {
+  await openWorkspace(page);
+  const legacyNote = await mutate(page, 'POST', '/api/documents', { content: '<p>Legacy note</p>' });
+  expect(legacyNote.title).toBe('Untitled');
+  await page.reload();
+  const recentNote = page.locator('#home-recent').getByRole('button', { name: 'Open document: Untitled', exact: true });
+  await recentNote.click();
+
+  const title = page.getByRole('textbox', { name: 'Document title', exact: true });
+  await expect(title).toHaveValue('');
+  await title.click();
+  await page.keyboard.type('My own heading');
+  await expect(title).toHaveValue('My own heading');
+  await saved(page);
+
+  await title.fill('');
+  await title.press('Enter');
+  const body = page.getByRole('textbox', { name: 'Document body', exact: true });
+  await expect(body).toBeFocused();
+  await body.fill('First draft idea');
+  await body.press('Enter');
+  await page.keyboard.type('More detail goes here.');
+
+  await page.getByLabel('Share and export document', { exact: true }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('[data-export-format="txt"]').click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('First draft idea.txt');
+  await expect(title).toHaveValue('');
+  const stored = await (await page.request.get(`/api/documents/${legacyNote.id}`)).json();
+  expect(stored.title).toBe('');
+  await page.reload();
+  await recentNote.click();
+  await expect(title).toHaveValue('');
+  await expect(body).toContainText('More detail goes here.');
 });
 
 test('browser Back returns from a document to the workspace and Forward restores it', async ({ page }) => {
@@ -231,7 +274,7 @@ test('history skips an archived document and can still return to an earlier docu
   await saved(page);
   await openNavigation(page);
   await page.locator('#new-document').click();
-  await expect(page.locator('#title-input')).toHaveValue('Untitled');
+  await expect(page.locator('#title-input')).toHaveValue('');
   await page.locator('#title-input').fill('Archived document');
   await saved(page);
   await openNavigation(page);

@@ -1,5 +1,5 @@
 import { editorCommands, commandAvailable, commandChain, commandIcon } from "./editor-commands.js?v=33";
-import { positionPopup, visualBounds, workspaceBounds } from "./editor-positioning.js?v=31";
+import { positionPopup, visualBounds, workspaceBounds } from "./editor-positioning.js?v=32";
 
 const commandMenus = {
   style: { label: "Text style", role: "menuitemradio", ids: ["paragraph", "heading-1", "heading-2", "heading-3"] },

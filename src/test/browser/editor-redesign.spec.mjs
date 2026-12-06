@@ -85,7 +85,7 @@ test('dark, light and system themes use neutral surfaces without altering docume
   await page.emulateMedia({ colorScheme: 'dark' });
   await note(page, '<p><span style="color: #d44c47">Chosen color</span> <mark data-color="#fef3c7" style="background-color: #fef3c7">Chosen highlight</mark></p>');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(10, 10, 10)');
-  await expect(page.locator('.topbar')).toHaveCSS('background-color', 'rgb(25, 25, 25)');
+  await expect(page.locator('.sidebar')).toHaveCSS('background-color', 'rgb(25, 25, 25)');
   for (const [theme, color] of [['light', 'rgb(247, 247, 244)'], ['dark', 'rgb(10, 10, 10)'], ['system', 'rgb(10, 10, 10)']]) {
     await openNavigation(page);
     await page.locator('#account-menu-trigger').click();
@@ -97,6 +97,19 @@ test('dark, light and system themes use neutral surfaces without altering docume
     await openNavigation(page);
     if (await page.locator('#account-theme').isVisible()) await page.locator('#account-menu-trigger').click();
   }
+});
+
+test('workspace controls remain available without a top bar', async ({ page }) => {
+  await note(page);
+  await expect(page.locator('.topbar')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Workspace controls' })).toBeVisible();
+  await expect(page.locator('#workspace-back')).toBeVisible();
+  await expect(page.locator('#save-status')).toBeVisible();
+  await expect(page.locator('#wide-page-toggle')).toBeVisible();
+  await expect(page.locator('#focus-toggle')).toBeVisible();
+  await expect(page.locator('#delete-document')).toBeEnabled();
+  await page.getByLabel('Share and export document', { exact: true }).click();
+  await expect(page.locator('.document-actions-menu')).toBeVisible();
 });
 
 test('slash menu has the requested order, keyboard selection, filtering and empty state', async ({ page }) => {
@@ -911,6 +924,46 @@ test('writing dock stays above the footer at the end of a long note', async ({ p
   const statusBounds = await status.boundingBox();
   const dockBounds = await dock.boundingBox();
   expect(statusBounds.y + statusBounds.height).toBeLessThanOrEqual(dockBounds.y - 8);
+});
+
+test('footer counts disclose writing statistics and the last-edited date opens version history', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await note(page, '<p>One two three.</p>');
+  const stats = page.getByRole('button', { name: '3 words 14 characters', exact: true });
+  const panel = page.getByRole('region', { name: 'Writing statistics', includeHidden: true });
+  await expect(stats).toHaveAttribute('aria-expanded', 'false');
+  await stats.press('Enter');
+  await expect(stats).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('Under 1 min', { exact: true })).toBeVisible();
+  await expect(panel.getByText('12', { exact: true })).toBeVisible();
+  const { x, width } = await panel.boundingBox();
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(320);
+  await stats.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(stats).toBeFocused();
+
+  await page.locator('#character-count').click();
+  await expect(panel).toBeVisible();
+  await page.getByRole('textbox', { name: 'Document title', exact: true }).click();
+  await expect(panel).toBeHidden();
+
+  const editor = page.getByRole('textbox', { name: 'Document body', exact: true });
+  await editor.fill('word '.repeat(400).trim());
+  await page.getByRole('button', { name: /^400 words / }).click();
+  await expect(panel.getByText('2 min', { exact: true })).toBeVisible();
+  await expect(panel.getByText('1600', { exact: true })).toBeVisible();
+
+  const historyButton = page.getByRole('button', { name: /^Last edited / });
+  await historyButton.press('Enter');
+  const history = page.getByRole('dialog', { name: 'Version history', exact: true });
+  await expect(history).toBeVisible();
+  await expect(history.locator('#version-preview')).toContainText('word '.repeat(20).trim());
+  await history.getByRole('button', { name: 'Close version history', exact: true }).click();
+  await expect(history).toBeHidden();
+  await expect(panel).toBeHidden();
+  await expect(historyButton).toBeFocused();
 });
 
 test('focus mode keeps unsynced-save messages and recovery controls visible on a phone', async ({ page }) => {

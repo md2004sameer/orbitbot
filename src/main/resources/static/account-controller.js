@@ -28,7 +28,7 @@ export function createAccountController({
     elements.documentOutlinePane.hidden = true;
     elements.appShell.classList.remove("has-document-outline");
     elements.appShell.style.setProperty("--outline-width", "0px");
-    elements.breadcrumbTrail.textContent = "Workspace";
+    if (elements.breadcrumbTrail) elements.breadcrumbTrail.textContent = "Workspace";
   }
 
   function showWorkspaceError(error) {

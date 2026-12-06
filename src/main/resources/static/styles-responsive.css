@@ -1,5 +1,9 @@
 
 @media (max-width: 900px) {
+  .document-actions {
+    right: 12px;
+  }
+
   .app-shell {
     grid-template-columns: minmax(0, var(--sidebar-width)) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
@@ -34,11 +38,6 @@
 
   .sidebar-brand-row {
     margin-bottom: 13px;
-  }
-
-  .topbar {
-    min-height: 58px;
-    padding: 0 23px;
   }
 
 }
@@ -126,20 +125,6 @@
 
   .workspace {
     min-height: calc(100vh - 93px);
-  }
-
-  .topbar {
-    min-height: 50px;
-    padding: 0 16px;
-  }
-
-  .topbar-actions {
-    gap: 9px;
-  }
-
-  .save-status {
-    gap: 5px;
-    font-size: 9px;
   }
 
   .icon-button {
@@ -312,7 +297,6 @@
   .save-status,
   .icon-button,
   .document-meta,
-  .word-count,
   .keyboard-hint {
     color: #a2a59b;
   }
@@ -399,11 +383,6 @@
 
   .primary-button:hover {
     background: #b7c9aa;
-  }
-
-  .title-input::placeholder,
-  .title-input.is-untitled {
-    color: var(--editor-placeholder);
   }
 
   .content-input {
@@ -617,11 +596,6 @@
 }
 
 @media (max-width: 900px) {
-  .topbar {
-    padding-right: 22px;
-    padding-left: 22px;
-  }
-
 }
 
 @media (max-width: 760px) {
@@ -799,46 +773,11 @@
     overflow: hidden;
   }
 
-  .topbar {
-    position: sticky;
-    z-index: 10;
-    top: 0;
-    min-height: 56px;
-    padding: 0 16px;
-    background: var(--header-bg);
-  }
-
-  .topbar-leading {
-    flex: 1;
-    overflow: hidden;
-  }
-
-  .breadcrumb {
-    min-width: 0;
-    gap: 6px;
-  }
-
-  .breadcrumb-root {
-    display: none;
-  }
-
-  .topbar-actions {
-    gap: 5px;
-  }
-
-  .wide-page-toggle {
-    display: none;
-  }
-
   .document-actions-trigger {
     width: 34px;
     justify-content: center;
     padding: 0;
     font-size: 0;
-  }
-
-  .document-actions-menu {
-    right: -40px;
   }
 
   .editor-wrap {
@@ -848,7 +787,7 @@
   .editor {
     width: 100%;
     min-height: max(520px, calc(100dvh - 100px));
-    padding: 36px 0 calc(max(144px, 42px + var(--editor-dock-height, 56px) + env(safe-area-inset-bottom)) + var(--editor-keyboard-gap, 0px)) 32px;
+    padding: 72px 0 calc(max(144px, 42px + var(--editor-dock-height, 56px) + env(safe-area-inset-bottom)) + var(--editor-keyboard-gap, 0px)) 32px;
   }
 
   .title-input {
@@ -885,13 +824,8 @@
     flex-wrap: wrap;
   }
 
-  .topbar {
-    padding-right: 10px;
-    padding-left: 10px;
-  }
-
   .sidebar-toggle,
-  .topbar-icon-button {
+  .workspace-icon-button {
     width: 32px;
     height: 32px;
   }
@@ -900,26 +834,9 @@
     margin-right: 5px;
   }
 
-  .breadcrumb {
-    display: none;
-  }
-
-  .topbar-actions {
-    gap: 2px;
-  }
-
-  .save-status {
-    gap: 4px;
-    font-size: 9px;
-  }
-
   .focus-toggle {
     width: auto;
     padding: 0 6px;
-  }
-
-  .editor-status {
-    flex-wrap: wrap;
   }
 
   .document-date {
@@ -933,15 +850,16 @@
   .sidebar-compact .guest-notice { display: none; }
   .sidebar-compact .workspace-nav-button { justify-content: center; padding: 10px 0; font-size: 20px; }
 }
-#retry-sync { width: auto; min-width: 65px; padding: 0 7px; font-size: 11px; }
+.editor-status-retry { min-width: 65px; font-size: 9px; }
 @media (max-width: 600px) {
   .save-status.local, .save-status.error, .save-status.waiting { display: inline-flex; max-width: 115px; white-space: normal; line-height: 1.35; }
 }
 
 @media (max-width: 760px) {
-  .topbar, .topbar-actions { flex-wrap: wrap; }
-  .topbar { row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
-  .topbar-actions { max-width: 100%; }
+  .workspace-nav-controls {
+    left: 12px;
+  }
+
   .slash-command-option, .editor-command-menu button { min-height: 44px; }
   .toolbar-link-editor input { width: min(200px, 100%); min-height: 44px; font-size: 16px; }
   .toolbar-link-editor button { min-height: 44px; }

@@ -256,9 +256,10 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.title-input::placeholder,
-.title-input.is-untitled {
+.title-input::placeholder {
   color: var(--editor-placeholder);
+  color: color-mix(in srgb, var(--editor-placeholder), var(--ink) 25%);
+  opacity: 1;
 }
 
 .editor-divider {
@@ -290,8 +291,8 @@ kbd {
 
 .editor-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 14px;
   margin-top: auto;
   padding-top: 20px;
@@ -299,13 +300,91 @@ kbd {
   font-size: 10px;
 }
 
-.document-date {
-  margin-right: auto;
+.editor-status .save-status {
+  font-size: inherit;
 }
 
-.character-count,
-.word-count {
+.editor-footer-button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
   white-space: nowrap;
+}
+
+.editor-footer-button:hover,
+.editor-footer-button[aria-expanded="true"] {
+  background: var(--floating-hover);
+}
+
+.editor-footer-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.document-date {
+  margin-inline-end: auto;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.editor-stats {
+  position: relative;
+  margin-inline-start: auto;
+}
+
+.editor-stats-toggle {
+  gap: 7px;
+  background: var(--block-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-stats-toggle span + span {
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--floating-border);
+}
+
+.editor-stats-panel {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: min(240px, calc(100vw - 44px));
+  padding: 12px;
+  border: 1px solid var(--floating-border);
+  border-radius: 10px;
+  background: var(--floating-bg);
+  box-shadow: 0 8px 24px #0002;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.editor-stats-panel dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.editor-stats-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.editor-stats-panel dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .editor-footer-button { min-height: 44px; }
 }
 
 .app-shell.wide-page .editor {
@@ -1678,7 +1757,7 @@ kbd {
 .workspace-nav-button[aria-current="page"] { background: var(--accent-soft); color: var(--accent-dark); }
 @media (max-width: 1000px) { .home-document-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
-  .workspace-home { padding-top: 28px; }
+  .workspace-home { padding-top: 72px; }
   .home-header { flex-direction: column; align-items: flex-start; margin-bottom: 24px; }
   .home-header h1 { font-size: 32px; }
   .home-document-grid { grid-template-columns: minmax(0, 1fr); }

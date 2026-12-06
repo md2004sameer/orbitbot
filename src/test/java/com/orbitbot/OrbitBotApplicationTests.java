@@ -99,6 +99,39 @@ class OrbitBotApplicationTests {
 	}
 
 	@Test
+	void untitledExportsUseTheFirstNonBlankLineAsTheTitleAndFilename() throws Exception {
+		Document document = new Document();
+		AppUser owner = createUser();
+		DocumentOwner documentOwner = DocumentOwner.user(owner.getId());
+		document.setOwnerUser(owner);
+		document.setWorkspaceId(owner.getId());
+		document.setContent("<p><br></p><h2>Project <strong>brief</strong></h2><p>More detail.</p>");
+		documentRepository.save(document);
+
+		var text = documentExportService.export(document.getId(), "txt", documentOwner);
+		assertThat(text.filename()).isEqualTo("Project brief.txt");
+		assertThat(new String(text.content(), StandardCharsets.UTF_8)).startsWith("Project brief" + System.lineSeparator());
+
+		var pdf = documentExportService.export(document.getId(), "pdf", documentOwner);
+		assertThat(pdf.filename()).isEqualTo("Project brief.pdf");
+		assertThat(new String(pdf.content(), StandardCharsets.ISO_8859_1))
+				.contains("/F2 26 Tf 1 0 0 1 58 670 Tm (Project brief)");
+
+		var word = documentExportService.export(document.getId(), "docx", documentOwner);
+		assertThat(word.filename()).isEqualTo("Project brief.docx");
+		try (ZipInputStream wordFile = new ZipInputStream(new java.io.ByteArrayInputStream(word.content()))) {
+			ZipEntry entry;
+			do {
+				entry = wordFile.getNextEntry();
+			} while (entry != null && !entry.getName().equals("word/document.xml"));
+			assertThat(entry).isNotNull();
+			assertThat(new String(wordFile.readAllBytes(), StandardCharsets.UTF_8))
+					.contains("<w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t xml:space=\"preserve\">Project brief</w:t>");
+		}
+		assertThat(documentRepository.findById(document.getId()).orElseThrow().getTitle()).isEqualTo("Untitled");
+	}
+
+	@Test
 	void exportsReadablePdfWithOrbitBotFormatting() throws Exception {
 		byte[] pdfBytes = pdfDocumentExporter.export(sampleDocument());
 

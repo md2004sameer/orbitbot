@@ -1,11 +1,11 @@
 import { createPreferencesController } from "./preferences-controller.js?v=25";
-import { createAccountController } from "./account-controller.js?v=36";
+import { createAccountController } from "./account-controller.js?v=37";
 import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
-import { createDocumentController } from "./document-controller.js?v=30";
+import { createDocumentController } from "./document-controller.js?v=31";
 import { createDocumentStorage } from "./document-storage.js?v=27";
-import { createDocumentUi } from "./document-ui.js?v=37";
-import { initializeEditorUi } from "./editor-ui.js?v=37";
+import { createDocumentUi } from "./document-ui.js?v=40";
+import { initializeEditorUi } from "./editor-ui.js?v=38";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
 import { createThemeController } from "./theme-controller.js?v=25";
 import { createTrashController } from "./trash-controller.js?v=25";
@@ -13,7 +13,7 @@ import { createWorkspaceHome } from "./workspace-home.js?v=28";
 import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=35";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
-import { createEditorTitle } from "./editor-title.js?v=31";
+import { createEditorTitle } from "./editor-title.js?v=32";
 import { createAiAssistant } from "./ai-assistant.js?v=39";
 
 const elements = {
@@ -62,6 +62,10 @@ const elements = {
   date: document.querySelector("#document-date"),
   wordCount: document.querySelector("#word-count"),
   characterCount: document.querySelector("#character-count"),
+  statsToggle: document.querySelector("#editor-stats-toggle"),
+  statsPanel: document.querySelector("#editor-stats-panel"),
+  readingTime: document.querySelector("#reading-time"),
+  nonSpaceCount: document.querySelector("#non-space-count"),
   focusToggle: document.querySelector("#focus-toggle"),
   widePageToggle: document.querySelector("#wide-page-toggle"),
   deleteButton: document.querySelector("#delete-document"),
@@ -301,10 +305,12 @@ const documentDetails = createDocumentDetails({
   onUpdate: documentController.applyServerDocument,
   showToast,
 });
-document.querySelector("#open-history").addEventListener("click", () => {
-  elements.documentActions.open = false;
-  void documentDetails.openHistory();
-});
+for (const historyButton of [elements.date, document.querySelector("#open-history")]) {
+  historyButton.addEventListener("click", () => {
+    elements.documentActions.open = false;
+    void documentDetails.openHistory();
+  });
+}
 document.querySelector("#open-document-details").addEventListener("click", () => {
   elements.documentActions.open = false;
   void documentDetails.openDetails();

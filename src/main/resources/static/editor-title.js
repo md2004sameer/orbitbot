@@ -1,7 +1,6 @@
 export function createEditorTitle(title, { getEditor, shell }) {
   let frame = null;
   function resize() {
-    title.classList.toggle("is-untitled", !title.value.trim() || title.value.trim() === "Untitled");
     if (!title.getClientRects().length) return;
     title.style.height = "auto";
     title.style.height = `${title.scrollHeight}px`;

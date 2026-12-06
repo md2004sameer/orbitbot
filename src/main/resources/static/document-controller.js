@@ -58,7 +58,8 @@ export function createDocumentController({
   function scheduleSave() {
     const activeDocument = getDocuments().find((entry) => entry.id === getActiveDocumentId());
     if (!activeDocument) return;
-    activeDocument.title = elements.title.value;
+    const title = elements.title.value;
+    if (title || activeDocument.title !== "Untitled") activeDocument.title = title;
     activeDocument.content = getEditorUi().editor.getHTML();
     activeDocument.contentJson = getEditorUi().editor.getJSON();
     activeDocument.updatedAt = Date.now();
@@ -304,7 +305,6 @@ export function createDocumentController({
       documentUi.renderEditor();
       documentUi.renderList();
       elements.title.focus();
-      elements.title.select();
       refreshSaveStatus();
     } catch (error) {
       showToast("Couldn't create a document. Please try again.");

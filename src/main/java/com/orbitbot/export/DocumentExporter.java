@@ -12,5 +12,9 @@ public interface DocumentExporter {
 
     String fileExtension();
 
-    byte[] export(Document document) throws IOException;
+    default byte[] export(Document document) throws IOException {
+        return export(document.getTitle(), document.getContent());
+    }
+
+    byte[] export(String title, String content) throws IOException;
 }

@@ -12,7 +12,7 @@ export function workspaceBounds(workspace) {
   const bounds = workspace.getBoundingClientRect();
   const left = Math.max(viewport.left, bounds.left);
   const right = Math.min(viewport.right, bounds.right);
-  const top = Math.max(viewport.top, workspace.querySelector(".topbar")?.getBoundingClientRect().bottom || viewport.top);
+  const top = Math.max(viewport.top, bounds.top);
   return { ...viewport, top, height: viewport.bottom - top, left, right, width: Math.max(0, right - left) };
 }
 

@@ -2,7 +2,7 @@ import { AllSelection, Editor, EditorState, TextSelection, closeHistory, createD
 import { createEditorExtensions } from "./editor-extensions.js?v=36";
 import { slashCommands, commandIcon } from "./editor-commands.js?v=33";
 import { createEditorInsertions } from "./editor-insertions.js?v=33";
-import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=31";
+import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=32";
 
 let elements;
 let textEditor;
@@ -181,13 +181,41 @@ function markdownPasteToJson(text) {
   return content.length ? content : null;
 }
 
-function updateWordCount() {
+function updateWritingStats() {
   const characters = textEditor?.getText({ blockSeparator: "\n" }) || "";
   const text = characters.trim();
   const count = text ? text.split(/\s+/u).length : 0;
   elements.wordCount.textContent = `${count} ${count === 1 ? "word" : "words"}`;
   elements.characterCount.textContent =
     `${characters.length} ${characters.length === 1 ? "character" : "characters"}`;
+  if (elements.statsPanel.hidden) return;
+  const minutes = count / 200;
+  elements.readingTime.textContent = minutes > 0 && minutes < 1 ? "Under 1 min" : `${Math.round(minutes)} min`;
+  elements.nonSpaceCount.textContent = String(characters.replace(/\s/gu, "").length);
+}
+
+function setWritingStatsOpen(open) {
+  elements.statsPanel.hidden = !open;
+  elements.statsToggle.setAttribute("aria-expanded", String(open));
+  if (open) updateWritingStats();
+}
+
+function bindWritingStats() {
+  const { statsPanel, statsToggle } = elements;
+  statsToggle.addEventListener("click", () => setWritingStatsOpen(statsPanel.hidden));
+  const dismissOutside = (event) => {
+    if (!statsPanel.hidden && !statsToggle.contains(event.target) && !statsPanel.contains(event.target)) {
+      setWritingStatsOpen(false);
+    }
+  };
+  document.addEventListener("pointerdown", dismissOutside);
+  document.addEventListener("focusin", dismissOutside);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing && !statsPanel.hidden) {
+      event.preventDefault();
+      setWritingStatsOpen(false);
+    }
+  }, true);
 }
 
 function fuzzyMatches(candidate, query) {
@@ -1259,7 +1287,7 @@ textEditor = new Editor({
     },
   },
   onUpdate() {
-    updateWordCount();
+    updateWritingStats();
     updateFormattingToolbar();
     onContentChange();
     syncSlashMenu();
@@ -1307,6 +1335,7 @@ textEditor = new Editor({
   },
 });
 bindFormattingToolbar();
+bindWritingStats();
 insertions = createEditorInsertions({
   elements, editor: textEditor, getDocumentId: options.getDocumentId, showToast,
   closeEditorMenus: () => { closeSlashMenu(); hideFormattingToolbar(); closeLinkEditor(); },
@@ -1320,6 +1349,7 @@ observeEditorLayout(elements, () => {
   const obscured = Boolean(document.querySelector("dialog[open]")) || elements.appShell.classList.contains("mobile-sidebar-open");
   if (obscured) {
     hideFormattingToolbar(); closeLinkEditor(); closeSlashMenu(); hideBlockControls(); hideTableControls();
+    setWritingStatsOpen(false);
   }
   if (!elements.toolbar.hidden) {
     positionFormattingToolbar();
@@ -1336,6 +1366,7 @@ observeEditorLayout(elements, () => {
   return {
     editor: textEditor,
     loadDocument(content, switched, structure) {
+      if (switched) setWritingStatsOpen(false);
       const { schema, options } = textEditor;
       let doc;
       if (structure?.type === "doc") {
@@ -1359,7 +1390,7 @@ observeEditorLayout(elements, () => {
       closeLinkEditor();
     },
     hideTableControls,
-    updateWordCount,
+    updateWritingStats,
     syncDocument: insertions.syncDocument,
   };
 }

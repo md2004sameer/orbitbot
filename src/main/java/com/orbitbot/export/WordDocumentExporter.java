@@ -8,7 +8,6 @@ import java.util.zip.ZipOutputStream;
 
 import org.springframework.stereotype.Component;
 
-import com.orbitbot.model.Document;
 import com.orbitbot.util.DocumentContentText;
 import com.orbitbot.util.DocumentContentText.Block;
 import com.orbitbot.util.DocumentContentText.TableBlock;
@@ -37,12 +36,12 @@ public class WordDocumentExporter implements DocumentExporter {
     }
 
     @Override
-    public byte[] export(Document document) throws IOException {
+    public byte[] export(String title, String content) throws IOException {
         try (ByteArrayOutputStream output = new ByteArrayOutputStream();
                 ZipOutputStream wordFile = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
             addEntry(wordFile, "[Content_Types].xml", contentTypesXml());
             addEntry(wordFile, "_rels/.rels", packageRelationshipsXml());
-            addEntry(wordFile, "word/document.xml", documentXml(document));
+            addEntry(wordFile, "word/document.xml", documentXml(title, content));
             addEntry(wordFile, "word/styles.xml", stylesXml());
             addEntry(wordFile, "word/_rels/document.xml.rels", documentRelationshipsXml());
             wordFile.finish();
@@ -105,11 +104,11 @@ public class WordDocumentExporter implements DocumentExporter {
                 """.formatted(WORD_NAMESPACE);
     }
 
-    private String documentXml(Document document) {
+    private String documentXml(String title, String content) {
         StringBuilder body = new StringBuilder();
-        body.append(paragraph("Title", document.getTitle()));
+        body.append(paragraph("Title", title));
         body.append(paragraph("Subtitle", "A document from OrbitBot"));
-        for (Block block : DocumentContentText.toBlocks(document.getContent())) {
+        for (Block block : DocumentContentText.toBlocks(content)) {
             if (block instanceof TextBlock textBlock) {
                 for (String line : textBlock.text().split("\\R", -1)) {
                     body.append(paragraph("Normal", line));

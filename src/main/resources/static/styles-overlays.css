@@ -241,13 +241,6 @@
   display: none;
 }
 
-.word-count {
-  margin-top: 20px;
-  color: #a4a69f;
-  font-size: 10px;
-  text-align: right;
-}
-
 .toast {
   position: fixed;
   right: 28px;

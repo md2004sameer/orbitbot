@@ -10,7 +10,6 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Component;
 
-import com.orbitbot.model.Document;
 import com.orbitbot.util.DocumentContentText;
 import com.orbitbot.util.DocumentContentText.Block;
 import com.orbitbot.util.DocumentContentText.TableBlock;
@@ -43,16 +42,16 @@ public class PdfDocumentExporter implements DocumentExporter {
     }
 
     @Override
-    public byte[] export(Document document) throws IOException {
-        List<List<String>> pages = createPages(document);
+    public byte[] export(String title, String content) throws IOException {
+        List<List<String>> pages = createPages(title, content);
         List<byte[]> objects = createPdfObjects(pages);
         return writePdf(objects);
     }
 
-    private List<List<String>> createPages(Document document) {
+    private List<List<String>> createPages(String title, String content) {
         List<List<String>> pages = new ArrayList<>();
         List<String> currentPage = new ArrayList<>();
-        List<String> titleLines = wrapText(pdfText(document.getTitle()), 36);
+        List<String> titleLines = wrapText(pdfText(title), 36);
 
         currentPage.add("q 0.275 0.365 0.275 rg 58 755 32 4 re f Q");
         addText(currentPage, "F2", 9, PAGE_MARGIN, 738, "O R B I T B O T");
@@ -64,9 +63,9 @@ public class PdfDocumentExporter implements DocumentExporter {
         }
         currentPage.add("q 0.86 0.87 0.84 RG 0.8 w 58 " + (titleY - 9)
                 + " m 537 " + (titleY - 9) + " l S Q");
-        PageCursor cursor = new PageCursor(pages, currentPage, titleY - 62, document.getTitle());
+        PageCursor cursor = new PageCursor(pages, currentPage, titleY - 62, title);
 
-        for (Block block : DocumentContentText.toBlocks(document.getContent())) {
+        for (Block block : DocumentContentText.toBlocks(content)) {
             if (block instanceof TextBlock textBlock) {
                 for (String line : wrapText(pdfText(textBlock.text()), MAX_BODY_LINE_LENGTH)) {
                     if (cursor.bodyY < PAGE_MARGIN + BODY_LINE_HEIGHT) {

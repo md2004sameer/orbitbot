@@ -692,25 +692,6 @@ button {
   flex-direction: column;
 }
 
-.topbar {
-  position: sticky;
-  z-index: 10;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 60px;
-  padding: 0 42px;
-  border-bottom: 1px solid var(--line);
-  background: var(--header-bg);
-}
-
-.topbar-leading {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-}
-
 .breadcrumb {
   display: flex;
   min-width: 0;
@@ -799,14 +780,11 @@ button {
   transform: rotate(180deg);
 }
 
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
 .document-actions {
-  position: relative;
+  position: fixed;
+  z-index: 20;
+  top: 12px;
+  right: calc(var(--outline-width) + 12px);
 }
 
 .document-actions-trigger {
@@ -1199,7 +1177,17 @@ button {
   right: 0;
 }
 
-.topbar-icon-button {
+.workspace-nav-controls {
+  position: fixed;
+  z-index: 19;
+  top: 12px;
+  left: calc(var(--sidebar-width) + 18px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspace-icon-button {
   display: grid;
   width: 34px;
   height: 34px;
@@ -1214,9 +1202,9 @@ button {
   font-size: 17px;
 }
 
-.topbar-icon-button:hover,
-.topbar-icon-button:focus-visible,
-.topbar-icon-button[aria-pressed="true"] {
+.workspace-icon-button:hover,
+.workspace-icon-button:focus-visible,
+.workspace-icon-button[aria-pressed="true"] {
   outline: none;
   border-color: var(--line);
   background: var(--block-surface);
@@ -1227,6 +1215,29 @@ button {
   width: auto;
   padding: 0 9px;
   font-size: 11px;
+}
+
+.editor-sync-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-status-retry {
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--accent-dark);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.editor-status-retry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .sidebar-compact .favorites-section {
@@ -1240,23 +1251,21 @@ button {
 
 .app-shell.focus-mode .sidebar,
 .app-shell.focus-mode .sidebar-resize-handle,
-.app-shell.focus-mode .document-outline-pane,
-.app-shell.focus-mode .topbar-leading > :not(.workspace-back) {
+.app-shell.focus-mode .document-outline-pane {
   display: none;
 }
 
-.app-shell.focus-mode .topbar-actions {
-  margin-left: auto;
-  justify-content: flex-end;
-}
-
-.app-shell.focus-mode .topbar-actions > :not(.focus-toggle):not(.save-status):not(#retry-sync) {
+.app-shell.focus-mode .workspace-nav-controls > :not(.workspace-back) {
   display: none;
 }
 
-.editor-status .word-count {
-  margin-top: 0;
-  text-align: left;
+.app-shell.sidebar-hidden .workspace-nav-controls,
+.app-shell.focus-mode .workspace-nav-controls {
+  left: 12px;
+}
+
+.app-shell.focus-mode .document-actions {
+  right: 12px;
 }
 
 @media (pointer: coarse) {
