@@ -292,7 +292,9 @@ class AiUsageTests {
         delta.putArray("choices").addObject().putObject("delta").put("content", "{\"answer\":\"Here is");
         var finish = JSON.createObjectNode();
         finish.putArray("choices").addObject().putObject("delta")
-                .put("content", " the answer.\",\"operations\":[]}");
+                .put("content", """
+                         the answer.","operations":[{"action":"replace_text","target":{"kind":"selection"},"content":"A clearer draft"}]}
+                        """);
         String upstream = "data: " + delta + "\n\ndata: " + finish + """
 
 
@@ -305,7 +307,9 @@ class AiUsageTests {
         var response = mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
                         .header("X-OrbitBot-Stream", "true").header("Idempotency-Key", key.toString())
                         .contentType("application/json")
-                        .content("{\"instruction\":\"Help me.\",\"revision\":1}"))
+                        .content("""
+                                {"instruction":"Help me.","revision":1,"scope":"selected","selectedText":"A draft"}
+                                """))
                 .andExpect(request().asyncStarted()).andReturn();
         String[] lines = mvc.perform(asyncDispatch(response)).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/x-ndjson"))
@@ -315,6 +319,10 @@ class AiUsageTests {
         var result = JSON.readTree(lines[lines.length - 1]);
         assertThat(result.path("type").asText()).isEqualTo("result");
         assertThat(result.at("/data/answer").asText()).isEqualTo("Here is the answer.");
+        assertThat(result.at("/data/operations/0/action").asText()).isEqualTo("replace_text");
+        assertThat(result.at("/data/operations/0/attributes").isObject()).isTrue();
+        assertThat(result.at("/data/operations/0/attributes").isEmpty()).isTrue();
+        assertThat(result.at("/data/operations/0/content").asText()).isEqualTo("A clearer draft");
         assertThat(result.at("/data/usage/remainingTokens").asInt()).isEqualTo(19_880);
         assertThat(logValue(key, "status", String.class)).isEqualTo("SUCCESS");
         assertThat(globalReserved()).isZero();

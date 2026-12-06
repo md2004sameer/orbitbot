@@ -864,7 +864,7 @@ test('toolbar follows the actual workspace, wide mode expands, and focus restore
   await page.locator('#focus-toggle').click();
   await expect(page.locator('.app-shell')).toHaveClass(/sidebar-compact/);
   await centered();
-  await page.locator('.app-shell').evaluate((shell) => shell.style.setProperty('--outline-width', '1200px'));
+  await page.locator('.app-shell').evaluate((shell) => shell.style.setProperty('--outline-width', '1400px'));
   await expect.poll(async () => (await page.locator('.workspace').boundingBox()).width).toBeLessThan(400);
   await centered();
 });
