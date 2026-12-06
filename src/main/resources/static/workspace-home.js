@@ -1,26 +1,43 @@
-export function createWorkspaceHome({ getDocuments, onOpenDocument, contentToPlainText }) {
+export function createWorkspaceHome({ getDocuments, onOpenDocument, onToggleFavorite, contentToPlainText }) {
   function documentCard(entry) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "home-document-card";
-    button.dataset.documentId = entry.id;
+    const card = document.createElement("article");
+    card.className = "home-document-card";
+    card.dataset.documentId = entry.id;
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "home-document-open";
     const title = document.createElement("strong");
     const preview = document.createElement("span");
     const date = document.createElement("small");
-    button.append(title, preview, date);
-    button.addEventListener("click", () => onOpenDocument(entry.id));
-    return button;
+    openButton.append(title, preview, date);
+    openButton.addEventListener("click", () => onOpenDocument(entry.id));
+    const favoriteButton = document.createElement("button");
+    favoriteButton.type = "button";
+    favoriteButton.className = "home-document-favorite";
+    favoriteButton.addEventListener("click", () => onToggleFavorite(entry.id));
+    card.append(openButton, favoriteButton);
+    return card;
   }
 
-  function updateCard(button, entry) {
-    button.setAttribute("aria-label", `Open document: ${entry.title?.trim() || "Untitled"}`);
+  function updateCard(card, entry) {
+    const openButton = card.querySelector(".home-document-open");
+    const favoriteButton = card.querySelector(".home-document-favorite");
+    const title = entry.title?.trim() || "Untitled";
+    openButton.setAttribute("aria-label", `Open document: ${title}`);
+    favoriteButton.setAttribute(
+      "aria-label",
+      `${entry.favorite ? "Remove from" : "Add to"} favorites: ${title}`,
+    );
+    favoriteButton.setAttribute("aria-pressed", String(entry.favorite));
+    favoriteButton.title = entry.favorite ? "Remove from favorites" : "Add to favorites";
+    favoriteButton.textContent = entry.favorite ? "★" : "☆";
     const values = [
-      `${entry.favorite ? "★ " : ""}${entry.title?.trim() || "Untitled"}`,
+      title,
       contentToPlainText(entry.content || "").trim().slice(0, 140) || "A little room for your next thought.",
       `Edited ${new Date(entry.updatedAt).toLocaleDateString()}`,
     ];
     values.forEach((value, index) => {
-      if (button.children[index].textContent !== value) button.children[index].textContent = value;
+      if (openButton.children[index].textContent !== value) openButton.children[index].textContent = value;
     });
   }
 
@@ -58,7 +75,11 @@ export function createWorkspaceHome({ getDocuments, onOpenDocument, contentToPla
       document.querySelector("#welcome-create-label").textContent = documents.length ? "New document" : "Write your first note";
       const recent = [...documents].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
       renderCollection("#home-recent", recent.slice(0, 6), "Your recent documents will appear here.");
-      renderCollection("#home-favorites", recent.filter((entry) => entry.favorite).slice(0, 6), "Add a document to Favorites from its menu to keep it close.");
+      renderCollection(
+        "#home-favorites",
+        recent.filter((entry) => entry.favorite).slice(0, 6),
+        "Star any document to keep it close. Your Favorites will appear here.",
+      );
     },
   };
 }

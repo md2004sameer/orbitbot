@@ -1,7 +1,13 @@
-import { editorCommands, commandAvailable, commandChain, commandIcon } from "./editor-commands.js?v=32";
+import { editorCommands, commandAvailable, commandChain, commandIcon } from "./editor-commands.js?v=33";
 import { positionPopup, visualBounds, workspaceBounds } from "./editor-positioning.js?v=31";
 
-export function createEditorInsertions({ elements, editor, getDocumentId, showToast, closeEditorMenus }) {
+const commandMenus = {
+  style: { label: "Text style", role: "menuitemradio", ids: ["paragraph", "heading-1", "heading-2", "heading-3"] },
+  lists: { label: "Lists", role: "menuitemcheckbox", ids: ["bulletList", "orderedList", "taskList"] },
+  insert: { label: "Insert", role: "menuitem", ids: ["table", "image", "dropdown", "callout", "blockquote", "codeBlock", "date", "divider"] },
+};
+
+export function createEditorInsertions({ elements, editor, getDocumentId, showToast, closeEditorMenus, applyFormatting }) {
   const dock = document.querySelector("#editor-dock");
   const menu = document.querySelector("#editor-command-menu");
   const dialog = document.querySelector("#editor-insert-dialog");
@@ -12,6 +18,9 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
   const altInput = document.querySelector("#editor-image-alt");
   const dateInput = document.querySelector("#editor-date-value");
   const error = document.querySelector("#editor-insert-error");
+  const styleLabel = dock.querySelector("#editor-style-label");
+  const undoButton = dock.querySelector('[data-command-id="undo"]');
+  const markButtons = dock.querySelectorAll("[aria-pressed][data-format]");
   let menuContext = null;
   let pending = null;
   let menuTrigger = null;
@@ -24,6 +33,7 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
     menuTrigger?.setAttribute("aria-expanded", "false");
     if (returnFocus) menuTrigger?.focus();
     menuContext = null;
+    menuTrigger = null;
   }
   function contextValid(context) {
     return Boolean(context?.documentId && context.documentId === getDocumentId());
@@ -61,6 +71,11 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
     const command = editorCommands.find((entry) => entry.id === id);
     if (!command || !contextValid(context)) return false;
     if (!commandAvailable(editor, command, context)) {
+      if (menuContext === context && menuTrigger.dataset.commandMenu === "style" && id === activeStyle()) {
+        closeMenu();
+        editor.commands.focus(undefined, { scrollIntoView: false });
+        return true;
+      }
       showToast(`Choose an editable text block to use ${command.title.toLocaleLowerCase()}.`);
       return false;
     }
@@ -71,7 +86,12 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
     closeMenu();
     return perform(command, context);
   }
-  function openMenu(trigger, styleOnly = false) {
+  function activeStyle() {
+    const block = editor.state.selection.$head.parent;
+    if (block.type.name === "heading") return `heading-${block.attrs.level}`;
+    return block.type.name === "codeBlock" ? "codeBlock" : "paragraph";
+  }
+  function openMenu(trigger) {
     const wasOpen = !menu.hidden && menuTrigger === trigger;
     closeMenu();
     if (wasOpen) return;
@@ -79,31 +99,78 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
     menuTrigger = trigger;
     menuContext = capture();
     menu.replaceChildren();
-    const commands = styleOnly ? editorCommands.filter((command) => command.id === "paragraph" || command.id.startsWith("heading-")) : editorCommands;
-    for (const command of commands) {
+    const { label, role, ids } = commandMenus[trigger.dataset.commandMenu];
+    menu.setAttribute("aria-label", label);
+    for (const id of ids) {
+      const command = editorCommands.find((entry) => entry.id === id);
+      const currentStyle = role === "menuitemradio" && id === activeStyle();
       const button = document.createElement("button");
       button.type = "button";
-      button.setAttribute("role", "menuitem");
+      button.tabIndex = -1;
+      button.setAttribute("role", role);
+      if (role === "menuitemradio") button.setAttribute("aria-checked", String(currentStyle));
+      if (role === "menuitemcheckbox") button.setAttribute("aria-checked", String(editor.isActive(command.id)));
       button.dataset.commandId = command.id;
       button.innerHTML = commandIcon(command.icon);
       const title = document.createElement("span");
       title.textContent = command.title;
       button.append(title);
-      button.disabled = !commandAvailable(editor, command, menuContext);
+      button.disabled = !currentStyle && !commandAvailable(editor, command, menuContext);
       menu.append(button);
     }
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     layout();
-    menu.querySelector("button:not(:disabled)")?.focus();
+    const current = menu.querySelector('[role="menuitemradio"][aria-checked="true"]');
+    (current || menu.querySelector("button:not(:disabled)"))?.focus();
   }
-  dock.querySelectorAll("[data-icon]").forEach((button) => { button.innerHTML = commandIcon(button.dataset.icon); });
+
+  const dockButtons = [...dock.querySelectorAll("button")];
+  function setToolbarTabStop(active) {
+    for (const button of dockButtons) button.tabIndex = button === active ? 0 : -1;
+  }
+  function syncControls() {
+    const style = editorCommands.find((command) => command.id === activeStyle())?.title || "Body text";
+    if (styleLabel.textContent !== style) styleLabel.textContent = style;
+    for (const button of markButtons) {
+      button.setAttribute("aria-pressed", String(editor.isActive(button.dataset.format)));
+    }
+    undoButton.disabled = !editor.can().undo();
+    if (!dock.querySelector('button[tabindex="0"]:not(:disabled)')) setToolbarTabStop(dockButtons[0]);
+  }
+  function focusToolbar() {
+    dock.querySelector('button[tabindex="0"]')?.focus();
+  }
   dock.addEventListener("mousedown", (event) => event.preventDefault());
+  dock.addEventListener("focusin", (event) => {
+    if (dockButtons.includes(event.target)) setToolbarTabStop(event.target);
+  });
+  dock.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      editor.commands.focus(undefined, { scrollIntoView: false });
+      return;
+    }
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = dockButtons.filter((button) => !button.disabled);
+    const current = buttons.indexOf(document.activeElement);
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+      : (current + offset + buttons.length) % buttons.length;
+    buttons[index]?.focus();
+  });
   dock.addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
-    if (button.dataset.commandMenu) openMenu(button, button.dataset.commandMenu === "style");
-    else if (button.dataset.commandId) run(button.dataset.commandId);
+    if (button.dataset.commandMenu) {
+      openMenu(button);
+      return;
+    }
+    closeMenu();
+    if (button === undoButton) editor.chain().focus().undo().run();
+    else if (button.dataset.format) applyFormatting(button);
   });
   menu.addEventListener("mousedown", (event) => event.preventDefault());
   menu.addEventListener("click", (event) => {
@@ -113,6 +180,7 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
   menu.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
     if (event.key === "Escape") { event.preventDefault(); closeMenu(true); return; }
+    if (event.key === "Tab") { closeMenu(true); return; }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const buttons = [...menu.querySelectorAll("button:not(:disabled)")];
@@ -161,6 +229,7 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
 
   // Keep real ProseMirror selections (including node/cell selections) mapped while a popup is open.
   editor.on("transaction", ({ transaction }) => {
+    syncControls();
     if (!transaction.docChanged) return;
     for (const context of new Set([menuContext, pending?.context])) {
       if (!contextValid(context)) continue;
@@ -178,6 +247,7 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
       dialog.close();
       showToast("Insertion cancelled because you switched documents.");
     }
+    syncControls();
     layout();
   }
   function layout() {
@@ -191,10 +261,14 @@ export function createEditorInsertions({ elements, editor, getDocumentId, showTo
     dock.style.maxWidth = `${Math.max(0, bounds.width - 24)}px`;
     dock.style.left = `${bounds.left + bounds.width / 2}px`;
     dock.style.bottom = `calc(${keyboardGap + 18}px + env(safe-area-inset-bottom))`;
-    if (!menu.hidden && menuTrigger) positionPopup(menu, menuTrigger.getBoundingClientRect(), { bounds, above: true });
-    dock.querySelector('[data-command-id="taskList"]').setAttribute("aria-pressed", String(editor.isActive("taskList")));
-    const heading = [1, 2, 3].find((level) => editor.isActive("heading", { level }));
-    dock.querySelector("#editor-style-label").textContent = heading ? `H${heading}` : "Text";
+    const dockBounds = dock.getBoundingClientRect();
+    elements.workspace.style.setProperty("--editor-dock-height", `${dockBounds.height}px`);
+    if (!menu.hidden) {
+      const { top, bottom } = dockBounds;
+      const { left } = menuTrigger.getBoundingClientRect();
+      positionPopup(menu, { top, bottom, left }, { bounds, above: true });
+    }
   }
-  return { run, layout, syncDocument, closeMenu };
+  syncControls();
+  return { run, layout, syncDocument, focusToolbar, closeMenu };
 }

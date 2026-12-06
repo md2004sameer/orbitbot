@@ -41,16 +41,19 @@ async function note(page, content = '<p>Start here.</p>', title = 'Writing room'
   await open(page);
   const entry = await mutate(page, 'POST', '/api/documents', { title, content });
   await page.reload();
-  await page.locator('#home-recent button').filter({ hasText: title }).click();
+  await page.locator('#home-recent .home-document-open').filter({ hasText: title }).click();
   await expect(page.locator('#editor-dock')).toBeVisible();
   return entry;
 }
 async function saved(page) {
   await expect(page.locator('#save-status')).toHaveAttribute('data-state', 'saved');
 }
-async function more(page, label) {
-  await page.getByRole('button', { name: 'More block commands', exact: true }).click();
-  await page.locator('#editor-command-menu').getByRole('menuitem', { name: label, exact: true }).click();
+function writingTools(page) {
+  return page.getByRole('toolbar', { name: 'Writing tools', exact: true });
+}
+async function insert(page, label) {
+  await writingTools(page).getByRole('button', { name: 'Insert', exact: true }).click();
+  await page.getByRole('menu', { name: 'Insert', exact: true }).getByRole('menuitem', { name: label, exact: true }).click();
 }
 const richBlocks = '<details open><summary>Project notes</summary><div data-type="detailsContent"><p>Nested writing stays here.</p></div></details>'
   + '<p>November 18, 2026</p><img src="https://images.example.test/diagram.png" alt="Architecture sketch"><p>After the image.</p>';
@@ -71,7 +74,7 @@ test('existing HTML stays unchanged, long titles grow, and Enter moves into the 
   expect(stored.title).toBe(long);
   expect(stored.title).not.toContain('\n');
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(title).toHaveValue(long);
   expect((await title.boundingBox()).height).toBeGreaterThan(dimensions.line * 2);
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -134,8 +137,8 @@ test('slashes in URLs and code stay literal, Escape dismisses, and IME keys do n
   await editor.pressSequentially('/table');
   await expect(page.locator('#slash-command-menu')).toBeHidden();
   await expect(editor.locator('pre')).toContainText('/table');
-  await page.getByRole('button', { name: 'Text style', exact: true }).click();
-  await page.locator('#editor-command-menu').getByRole('menuitem', { name: 'Text', exact: true }).click();
+  await writingTools(page).getByRole('button', { name: /^Text style/ }).click();
+  await page.locator('#editor-command-menu').getByRole('menuitemradio', { name: 'Body text', exact: true }).click();
   await editor.fill('/table');
   await editor.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
   await expect(editor.locator('table')).toHaveCount(0);
@@ -148,20 +151,73 @@ test('bottom toolbar inserts and transforms blocks without a slash query', async
   await note(page, '<p>Keep these words.</p>');
   const editor = page.locator('.tiptap-content');
   await editor.click();
-  await page.getByRole('button', { name: 'Text style', exact: true }).click();
-  await page.locator('#editor-command-menu').getByRole('menuitem', { name: 'Heading 2', exact: true }).click();
+  const toolbar = writingTools(page);
+  await toolbar.getByRole('button', { name: 'Text style Body text', exact: true }).click();
+  await page.locator('#editor-command-menu').getByRole('menuitemradio', { name: 'Heading 2', exact: true }).click();
   await expect(editor.locator('h2')).toHaveText('Keep these words.');
+  await expect(toolbar.getByRole('button', { name: 'Text style Heading 2', exact: true })).toBeVisible();
   await editor.press('ControlOrMeta+End');
-  await page.getByRole('button', { name: 'Insert table', exact: true }).click();
+  await insert(page, 'Table');
   await expect(editor.locator('table')).toBeVisible();
   await expect(editor.locator('td')).toHaveCount(9);
   await editor.locator('td p').first().click();
   await editor.pressSequentially('A cell');
   await editor.press('ControlOrMeta+Enter');
-  await page.getByRole('button', { name: 'Toggle checklist', exact: true }).click();
+  await toolbar.getByRole('button', { name: 'Lists', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Checklist', exact: true }).click();
   await expect(editor.locator('[data-type="taskList"]')).toBeVisible();
   await expect(editor.locator('h2')).toHaveText('Keep these words.');
   await saved(page);
+});
+
+test('writing tools format before typing and apply and undo links from the dock', async ({ page }) => {
+  await note(page, '<p></p>');
+  const editor = page.locator('.tiptap-content');
+  const toolbar = writingTools(page);
+  const labels = ['Text style Body text', 'Bold', 'Italic', 'Lists', 'Link', 'Insert', 'Undo', 'Open AI Assistant'];
+  for (const [index, label] of labels.entries()) {
+    await expect(toolbar.getByRole('button').nth(index)).toHaveAccessibleName(label);
+  }
+  await expect(toolbar.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  await editor.focus();
+  await editor.press('Alt+F10');
+  await expect(toolbar.getByRole('button', { name: 'Text style Body text', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(toolbar.getByRole('button', { name: 'Bold', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await toolbar.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(toolbar.getByRole('button', { name: 'Bold', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await toolbar.getByRole('button', { name: 'Italic', exact: true }).click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Draft heading');
+  await expect(editor.locator('h2 strong em')).toHaveText('Draft heading');
+  await saved(page);
+
+  await editor.press('ControlOrMeta+a');
+  await toolbar.getByRole('button', { name: 'Link', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Link URL', exact: true }).fill('https://example.com/heading');
+  await page.getByRole('form', { name: 'Edit link', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(editor.locator('a')).toHaveAttribute('href', 'https://example.com/heading');
+  await toolbar.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(editor.locator('a')).toHaveCount(0);
+  await expect(editor.locator('h2')).toHaveText('Draft heading');
+
+  await editor.press('ArrowRight');
+  await editor.press('Enter');
+  await toolbar.getByRole('button', { name: 'Link', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Link URL', exact: true }).fill('https://example.com/reference');
+  await page.getByRole('textbox', { name: 'Link text (optional)', exact: true }).fill('Reference');
+  await page.getByRole('form', { name: 'Edit link', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(editor.getByRole('link', { name: 'Reference', exact: true })).toHaveAttribute('href', 'https://example.com/reference');
+  await saved(page);
+  await page.reload();
+  await page.locator('#home-recent .home-document-open').click();
+  await expect(editor.locator('h2 strong em')).toHaveText('Draft heading');
+  await expect(editor.getByRole('link', { name: 'Reference', exact: true })).toBeVisible();
 });
 
 test('date insertion uses the saved cursor and the selected local calendar day', async ({ page }) => {
@@ -169,7 +225,7 @@ test('date insertion uses the saved cursor and the selected local calendar day',
   const editor = page.locator('.tiptap-content');
   await editor.fill('Before after');
   for (let index = 0; index < 5; index++) await editor.press('ArrowLeft');
-  await more(page, 'Date');
+  await insert(page, 'Date');
   await expect(page.locator('#editor-dock')).toBeHidden();
   await page.getByLabel('Date', { exact: true }).fill('2026-11-18');
   await page.locator('#editor-insert-dialog').getByRole('button', { name: 'Insert', exact: true }).click();
@@ -181,7 +237,7 @@ test('date insertion uses the saved cursor and the selected local calendar day',
 test('image dialog validates HTTPS and keeps a readable failure state after reload', async ({ page }) => {
   const entry = await note(page, '<p>Before the photo.</p>');
   await page.locator('.tiptap-content').press('ControlOrMeta+End');
-  await page.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await insert(page, 'Image');
   await page.getByLabel('HTTPS image URL', { exact: true }).fill('http://images.example.test/missing.png');
   await page.locator('#editor-insert-dialog').getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(page.locator('#editor-insert-error')).toContainText('HTTPS');
@@ -194,7 +250,7 @@ test('image dialog validates HTTPS and keeps a readable failure state after relo
   expect(stored.content).toContain('<img');
   expect(stored.contentJson.content.some(node => node.type === 'image')).toBe(true);
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(page.locator('.editor-image figcaption[role="status"]')).toContainText('A useful photo description');
   const text = await (await page.request.get(`/api/documents/${entry.id}/export/txt`)).text();
   expect(text).toContain('A useful photo description (https://images.example.test/missing.png)');
@@ -202,7 +258,7 @@ test('image dialog validates HTTPS and keeps a readable failure state after relo
 
 test('switching documents cancels an open insertion dialog', async ({ page }) => {
   const entry = await note(page);
-  await page.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await insert(page, 'Image');
   await page.getByLabel('HTTPS image URL', { exact: true }).fill('https://images.example.test/photo.png');
   await page.goBack();
   await expect(page.locator('#welcome-state')).toBeVisible();
@@ -222,7 +278,7 @@ test('dropdown open state, nested content, images and dates survive reload and d
   expect(stored.contentJson.content.find(node => node.type === 'details').attrs.open).toBe(false);
   expect(stored.content).toContain('<details>');
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(editor.getByRole('button', { name: 'Expand dropdown', exact: true })).toBeVisible();
   await editor.getByRole('button', { name: 'Expand dropdown', exact: true }).click();
   await expect(editor.locator('[data-type="detailsContent"]')).toContainText('Updated nested writing.');
@@ -258,7 +314,7 @@ test('new blocks retain content through history restoration and offline draft re
   await editor.locator('[data-type="detailsContent"] p').fill('Offline nested writing.');
   await expect(page.locator('#save-status')).toHaveAttribute('data-state', 'local');
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(editor.locator('[data-type="detailsContent"]')).toContainText('Offline nested writing.');
   await expect(editor.locator('.editor-image img')).toHaveAttribute('src', 'https://images.example.test/diagram.png');
   await expect(editor).toContainText('November 18, 2026');
@@ -289,7 +345,7 @@ test('dropdown insertion works from slash and toolbar, and whole-block reorderin
   await expect(editor.locator(':scope > p').first()).toHaveText('First paragraph.');
   await expect(editor.locator('[data-type="detailsContent"]')).toContainText('Keep its nested content.');
   await editor.press('ControlOrMeta+End');
-  await page.getByRole('button', { name: 'Insert dropdown', exact: true }).click();
+  await insert(page, 'Dropdown');
   await expect(editor.locator('summary')).toHaveCount(2);
 });
 
@@ -780,13 +836,17 @@ test('toolbar follows the actual workspace, wide mode expands, and focus restore
       const w = await page.locator('.workspace').boundingBox();
       return Math.abs(d.x + d.width / 2 - w.x - w.width / 2);
     }).toBeLessThan(2);
+    const dockBounds = await dock.boundingBox();
+    const workspaceBounds = await page.locator('.workspace').boundingBox();
+    expect(dockBounds.x).toBeGreaterThanOrEqual(workspaceBounds.x);
+    expect(dockBounds.x + dockBounds.width).toBeLessThanOrEqual(workspaceBounds.x + workspaceBounds.width);
   }
   await centered();
   const normal = (await page.locator('#editor').boundingBox()).width;
   await page.locator('#wide-page-toggle').click();
   await expect.poll(async () => (await page.locator('#editor').boundingBox()).width).toBeGreaterThan(normal + 80);
   await openNavigation(page);
-  await page.getByRole('button', { name: 'Text style', exact: true }).click();
+  await writingTools(page).getByRole('button', { name: /^Text style/ }).click();
   await page.locator('#sidebar-resize-handle').focus();
   await page.keyboard.press('End');
   await centered();
@@ -804,6 +864,9 @@ test('toolbar follows the actual workspace, wide mode expands, and focus restore
   await page.locator('#focus-toggle').click();
   await expect(page.locator('.app-shell')).toHaveClass(/sidebar-compact/);
   await centered();
+  await page.locator('.app-shell').evaluate((shell) => shell.style.setProperty('--outline-width', '1200px'));
+  await expect.poll(async () => (await page.locator('.workspace').boundingBox()).width).toBeLessThan(400);
+  await centered();
 });
 
 test('mobile viewport changes, drawers and dialogs keep floating controls clear of writing', async ({ page }) => {
@@ -815,7 +878,7 @@ test('mobile viewport changes, drawers and dialogs keep floating controls clear 
   await expect(dock).toBeHidden();
   await page.locator('#sidebar-close').click();
   await expect(dock).toBeVisible();
-  await page.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await insert(page, 'Image');
   await expect(dock).toBeHidden();
   await page.getByRole('button', { name: 'Cancel insertion', exact: true }).click();
   await page.evaluate(() => {
@@ -832,6 +895,22 @@ test('mobile viewport changes, drawers and dialogs keep floating controls clear 
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(400);
+  const dockBounds = await dock.boundingBox();
+  expect(dockBounds.x).toBeGreaterThanOrEqual(0);
+  expect(dockBounds.x + dockBounds.width).toBeLessThanOrEqual(390);
+  const dockOverflow = await dock.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(dockOverflow).toBeTruthy();
+});
+
+test('writing dock stays above the footer at the end of a long note', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await note(page, `<p>${'Long notes need room below the final line. '.repeat(500)}</p>`);
+  const status = page.locator('.editor-status');
+  const dock = page.locator('#editor-dock');
+  await status.scrollIntoViewIfNeeded();
+  const statusBounds = await status.boundingBox();
+  const dockBounds = await dock.boundingBox();
+  expect(statusBounds.y + statusBounds.height).toBeLessThanOrEqual(dockBounds.y - 8);
 });
 
 test('focus mode keeps unsynced-save messages and recovery controls visible on a phone', async ({ page }) => {
@@ -932,7 +1011,7 @@ test('writing preferences persist without replacing the active editor or its und
   await expect(editor).toHaveText('One continuous thought');
   await saved(page);
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(editor).toHaveCSS('font-size', '22px');
   await expect(editor).toHaveCSS('line-height', '41.8px');
   await expect(editor).toHaveText('One continuous thought');
@@ -942,11 +1021,12 @@ test('block menus and selected-text formatting work from the keyboard', async ({
   await note(page, '<p></p>');
   const editor = page.locator('.tiptap-content');
   await editor.fill('Keyboard writing');
-  const style = page.getByRole('button', { name: 'Text style', exact: true });
+  const style = writingTools(page).getByRole('button', { name: /^Text style/ });
   await style.focus();
   await style.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(editor.locator('h1')).toHaveText('Keyboard writing');
   await editor.press('ControlOrMeta+a');
@@ -971,9 +1051,13 @@ test.describe('touch block insertion', () => {
     await editor.fill('/todo');
     await page.getByRole('option', { name: 'Checklist', exact: true }).tap();
     await expect(editor.locator('[data-type="taskList"]')).toBeVisible();
-    await page.getByRole('button', { name: 'Toggle checklist', exact: true }).tap();
+    await writingTools(page).getByRole('button', { name: 'Lists', exact: true }).tap();
+    const checklist = page.getByRole('menuitemcheckbox', { name: 'Checklist', exact: true });
+    await expect(checklist).toHaveAttribute('aria-checked', 'true');
+    await checklist.tap();
     await expect(editor.locator('[data-type="taskList"]')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Insert dropdown', exact: true }).tap();
+    await writingTools(page).getByRole('button', { name: 'Insert', exact: true }).tap();
+    await page.getByRole('menuitem', { name: 'Dropdown', exact: true }).tap();
     await expect(editor.locator('summary')).toBeVisible();
     await editor.getByRole('button', { name: 'Collapse dropdown', exact: true }).tap();
     await expect(editor.getByRole('button', { name: 'Expand dropdown', exact: true })).toBeVisible();

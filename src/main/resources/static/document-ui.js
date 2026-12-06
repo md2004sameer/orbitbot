@@ -358,7 +358,20 @@ export function createDocumentUi({
     copy.append(titleText, preview);
     titleButton.append(icon, copy);
 
-    row.append(titleButton, createContextMenu(documentEntry, childrenByParent, documents));
+    const favoriteButton = document.createElement("button");
+    favoriteButton.type = "button";
+    favoriteButton.className = "document-favorite-toggle";
+    favoriteButton.dataset.documentAction = "favorite";
+    favoriteButton.dataset.documentId = documentEntry.id;
+    favoriteButton.setAttribute(
+      "aria-label",
+      `${documentEntry.favorite ? "Remove from" : "Add to"} favorites: ${title}`,
+    );
+    favoriteButton.setAttribute("aria-pressed", String(documentEntry.favorite));
+    favoriteButton.title = documentEntry.favorite ? "Remove from favorites" : "Add to favorites";
+    favoriteButton.textContent = documentEntry.favorite ? "★" : "☆";
+
+    row.append(titleButton, favoriteButton, createContextMenu(documentEntry, childrenByParent, documents));
     item.append(row);
 
     if (isTreeNode && children.length > 0 && !isCollapsed) {

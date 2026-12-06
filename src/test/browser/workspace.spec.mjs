@@ -111,11 +111,16 @@ test('home opens, creates a document, and shows recent notes and favorites', asy
   await expect(page.locator('#home-summary')).toHaveText('1 document in your space');
   await expect(page.locator('#home-recent')).toContainText('My first note');
   await expect(page.locator('#home-recent')).toContainText('A thought to return to.');
-  await page.locator('#home-recent button').click();
+  await expect(page.locator('#home-favorites')).toContainText('Star any document to keep it close.');
+  await page.locator('#home-recent .home-document-favorite').click();
+  await expect(page.locator('#home-recent .home-document-favorite')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#home-favorites')).toContainText('My first note');
+  await expect(page.locator('#document-list .document-favorite-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#document-list .document-favorite-toggle').click();
+  await expect(page.locator('#home-favorites')).toContainText('Star any document to keep it close.');
+  await page.locator('#home-recent .home-document-favorite').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(page.locator('#title-input')).toHaveValue('My first note');
-  const [entry] = await (await page.request.get('/api/documents')).json();
-  await mutate(page, 'PUT', `/api/documents/${entry.id}/organization`, { parentId: null, favorite: true });
-  await page.reload();
   await expect(page.locator('#home-favorites')).toContainText('My first note');
 });
 
@@ -435,7 +440,7 @@ test.describe('mobile editor controls', () => {
     await openWorkspace(page);
     await createDocument(page, 'Touch reorder', '<p>First block</p><p>Second block</p>');
     await page.reload();
-    await page.locator('#home-recent button').click();
+    await page.locator('#home-recent .home-document-open').click();
     const paragraphs = page.locator('#editor .tiptap-content > p');
     await paragraphs.first().tap();
     const handle = await page.locator('#block-drag-button').boundingBox();
@@ -465,7 +470,7 @@ test.describe('mobile editor controls', () => {
         + '<tr><td><p>Third cell</p></td><td><p>Fourth cell</p></td></tr></tbody></table>'
         + '<p>More writing below the table.</p>');
       await page.reload();
-      await page.locator('#home-recent button').click();
+      await page.locator('#home-recent .home-document-open').click();
       const editor = page.locator('#editor .tiptap-content');
       const paragraph = editor.locator(':scope > p').first();
       await paragraph.tap();
@@ -622,8 +627,9 @@ test('selection toolbar colors, highlights and links persist after reload', asyn
   await toolbar.getByRole('button', { name: 'Highlight #fef3c7', exact: true }).click();
   await expect(editor.locator('mark')).toHaveCSS('background-color', 'rgb(254, 243, 199)');
   await toolbar.getByRole('button', { name: 'Link', exact: true }).click();
-  await toolbar.getByRole('textbox', { name: 'Link URL', exact: true }).fill('https://example.com/toolbar');
-  await toolbar.getByRole('button', { name: 'Apply', exact: true }).click();
+  const linkEditor = page.getByRole('form', { name: 'Edit link', exact: true });
+  await linkEditor.getByRole('textbox', { name: 'Link URL', exact: true }).fill('https://example.com/toolbar');
+  await linkEditor.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(editor.locator('a')).toHaveAttribute('href', 'https://example.com/toolbar');
   await saved(page);
   const [entry] = await (await page.request.get('/api/documents')).json();
@@ -643,7 +649,7 @@ test('selection toolbar colors, highlights and links persist after reload', asyn
   await page.locator('#highlight-palette').getByRole('button', { name: 'Default', exact: true }).click();
   await expect(editor.locator('mark')).toHaveCount(0);
   await toolbar.getByRole('button', { name: 'Link', exact: true }).click();
-  await toolbar.getByRole('button', { name: 'Remove', exact: true }).click();
+  await linkEditor.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(editor.locator('a')).toHaveCount(0);
   await saved(page);
 });
@@ -762,7 +768,7 @@ test('recent cards open before refresh finishes and a delayed response cannot re
     await route.fulfill({ response });
   });
   try {
-    await page.locator('#home-recent button').click();
+    await page.locator('#home-recent .home-document-open').click();
     await expect(page.locator('#editor')).toBeVisible({ timeout: 1000 });
     await expect(page.locator('#title-input')).toHaveValue('Open recent immediately');
     await page.locator('#editor .tiptap-content').fill('New edits made while refresh is pending.');
@@ -784,7 +790,7 @@ test('a recent card remains clickable when a background save completes during th
   await openWorkspace(page);
   const entry = await createDocument(page, 'Keep my recent edits', '<p>Earlier content.</p>');
   await page.reload();
-  await page.locator('#home-recent button').click();
+  await page.locator('#home-recent .home-document-open').click();
   await expect(page.locator('#editor')).toBeVisible();
   let releaseSave;
   const held = new Promise((resolve) => { releaseSave = resolve; });
@@ -799,7 +805,7 @@ test('a recent card remains clickable when a background save completes during th
     await openNavigation(page);
     await page.locator('#workspace-home').click();
     await expect(page.locator('#welcome-state')).toBeVisible({ timeout: 1000 });
-    const card = page.locator('#home-recent button');
+    const card = page.locator('#home-recent .home-document-open');
     const bounds = await card.boundingBox();
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
     await page.mouse.down();

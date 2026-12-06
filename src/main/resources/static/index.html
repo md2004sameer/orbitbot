@@ -62,9 +62,9 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=36" />
+    <link rel="stylesheet" href="/stylesdocs.css?v=39" />
     <script defer src="/vendor/analytics.js?v=1"></script>
-    <script defer src="/workspace-bootstrap.js?v=39"></script>
+    <script defer src="/workspace-bootstrap.js?v=40"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -306,7 +306,7 @@
               <button type="button" class="toolbar-button toolbar-underline" data-format="underline" aria-label="Underline" title="Underline (⌘U)">U</button>
               <button type="button" class="toolbar-button toolbar-strike" data-format="strike" aria-label="Strikethrough" title="Strikethrough">S</button>
               <button type="button" class="toolbar-button toolbar-code" data-format="code" aria-label="Inline code" title="Inline code">‹›</button>
-              <button type="button" class="toolbar-button" data-format="link" aria-label="Link" aria-expanded="false" title="Link (⌘K)">↗</button>
+              <button type="button" class="toolbar-button" data-format="link" aria-label="Link" aria-controls="toolbar-link-editor" aria-expanded="false" title="Link (⌘K)">↗</button>
             </div>
             <span class="toolbar-divider" aria-hidden="true"></span>
             <div class="toolbar-group toolbar-color-group" role="group" aria-label="Text color and highlight">
@@ -330,12 +330,13 @@
             </div>
             <div class="toolbar-palette" id="text-color-palette" aria-label="Text color choices" hidden></div>
             <div class="toolbar-palette" id="highlight-palette" aria-label="Highlight choices" hidden></div>
-            <form class="toolbar-link-editor" id="toolbar-link-editor" hidden>
-              <input id="toolbar-link-input" type="url" aria-label="Link URL" placeholder="Paste a link" />
-              <button type="submit">Apply</button>
-              <button type="button" data-action="remove-link">Remove</button>
-            </form>
           </div>
+          <form class="toolbar-link-editor" id="toolbar-link-editor" aria-label="Edit link" hidden>
+            <input id="toolbar-link-input" type="url" aria-label="Link URL" placeholder="Paste a link" required />
+            <input id="toolbar-link-text" type="text" aria-label="Link text (optional)" placeholder="Link text (optional)" hidden />
+            <button type="submit">Apply</button>
+            <button type="button" data-action="remove-link" hidden>Remove</button>
+          </form>
           <div class="slash-command-menu" id="slash-command-menu" role="listbox" aria-label="Block commands" hidden>
             <div class="slash-command-options" id="slash-command-options"></div>
             <p class="slash-command-empty" id="slash-command-empty" hidden>No matching commands</p>
@@ -358,7 +359,7 @@
           <div class="block-drop-indicator" id="block-drop-indicator" aria-hidden="true" hidden></div>
           <p class="visually-hidden" id="block-move-status" role="status" aria-live="polite"></p>
           <p class="visually-hidden" id="ai-edit-status" role="status" aria-live="polite"></p>
-          <p class="visually-hidden" id="block-move-help">Drag the handle to reorder this block, or press Alt+Up and Alt+Down to move it. Press Alt+Enter in the editor to add a block.</p>
+          <p class="visually-hidden" id="block-move-help">Drag the handle to reorder this block, or press Alt+Up and Alt+Down to move it. Press Alt+Enter to add a block or Alt+F10 to reach writing tools.</p>
           <div class="table-controls" id="table-controls" role="group" aria-label="Table controls" hidden>
             <button class="table-control-button table-actions-trigger" id="table-actions-trigger" type="button" aria-label="Table actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
             <div class="table-actions-menu" id="table-actions-menu" role="menu" aria-label="Table actions" hidden>
@@ -377,17 +378,17 @@
           </div>
           <button class="table-edge-control table-add-row" id="table-add-row" type="button" aria-label="Add row below" title="Add row below" hidden>+</button>
           <button class="table-edge-control table-add-column" id="table-add-column" type="button" aria-label="Add column after" title="Add column after" hidden>+</button>
-          <div class="editor-dock" id="editor-dock" role="toolbar" aria-label="Quick blocks" hidden>
-            <button type="button" class="dock-style" data-command-menu="style" aria-label="Text style" aria-haspopup="menu" aria-expanded="false" title="Text style"><span id="editor-style-label">Text</span><span aria-hidden="true">⌄</span></button>
-            <span class="dock-divider" aria-hidden="true"></span>
+          <div class="editor-dock" id="editor-dock" role="toolbar" aria-label="Writing tools" hidden>
+            <button type="button" class="dock-style" data-command-menu="style" aria-labelledby="editor-style-name editor-style-label" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu" title="Text style"><span class="visually-hidden" id="editor-style-name">Text style</span><span id="editor-style-label">Body text</span><span aria-hidden="true">⌄</span></button>
+            <button type="button" class="dock-bold" data-format="bold" aria-label="Bold" aria-pressed="false" title="Bold"><span aria-hidden="true">B</span></button>
+            <button type="button" class="dock-italic" data-format="italic" aria-label="Italic" aria-pressed="false" title="Italic"><span aria-hidden="true">I</span></button>
+            <button type="button" data-command-menu="lists" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Lists <span aria-hidden="true">⌄</span></button>
+            <button type="button" data-format="link" aria-controls="toolbar-link-editor" aria-expanded="false" title="Insert or edit a link">Link</button>
+            <button type="button" data-command-menu="insert" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Insert <span aria-hidden="true">⌄</span></button>
+            <button type="button" data-command-id="undo" title="Undo" disabled>Undo</button>
             <button type="button" id="ai-assistant-button" class="dock-ai" aria-label="Open AI Assistant" aria-expanded="false" title="AI Assistant (Alt+A)">AI</button>
-            <button type="button" data-command-id="table" data-icon="table" aria-label="Insert table" title="Table"></button>
-            <button type="button" data-command-id="image" data-icon="image" aria-label="Insert image" title="Image"></button>
-            <button type="button" data-command-id="taskList" data-icon="checklist" aria-label="Toggle checklist" aria-pressed="false" title="Checklist"></button>
-            <button type="button" data-command-id="dropdown" data-icon="dropdown" aria-label="Insert dropdown" title="Dropdown"></button>
-            <button type="button" data-command-menu="all" data-icon="more" aria-label="More block commands" aria-haspopup="menu" aria-expanded="false" title="More commands"></button>
           </div>
-          <div class="editor-command-menu" id="editor-command-menu" role="menu" aria-label="Block insertion" hidden></div>
+          <div class="editor-command-menu" id="editor-command-menu" role="menu" hidden></div>
           <aside class="ai-assistant" id="ai-assistant-panel" aria-label="AI Assistant" hidden>
             <header class="ai-assistant-header">
               <div>

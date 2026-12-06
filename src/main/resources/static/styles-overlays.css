@@ -183,13 +183,15 @@
 }
 
 .toolbar-link-editor {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
+  position: fixed;
+  z-index: 31;
   display: flex;
+  width: max-content;
   align-items: center;
+  flex-wrap: wrap;
   gap: 5px;
-  padding: 6px;
+  padding: 8px;
+  overflow: auto;
   border: 1px solid var(--floating-border);
   border-radius: 8px;
   background: var(--toolbar-bg);
@@ -197,8 +199,8 @@
 }
 
 .toolbar-link-editor input {
-  width: 220px;
-  height: 28px;
+  width: min(220px, 100%);
+  height: 36px;
   padding: 0 8px;
   border: 1px solid var(--floating-border);
   border-radius: 5px;
@@ -206,7 +208,7 @@
   background: var(--toolbar-bg);
   color: var(--ink);
   font: inherit;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .toolbar-link-editor input:focus {
@@ -214,7 +216,7 @@
 }
 
 .toolbar-link-editor button {
-  height: 28px;
+  min-height: 36px;
   padding: 0 8px;
   border: 0;
   border-radius: 5px;
@@ -222,7 +224,7 @@
   color: var(--editor-body);
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .toolbar-link-editor button[type="submit"] {

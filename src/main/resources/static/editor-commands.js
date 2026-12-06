@@ -25,7 +25,7 @@ function command(id, title, icon, keywords, execute, extra = {}) {
 }
 
 export const editorCommands = [
-  command("paragraph", "Text", "text", "paragraph plain normal text", (chain) => chain.setParagraph(), { slash: false }),
+  command("paragraph", "Body text", "text", "paragraph plain normal text", (chain) => chain.setParagraph(), { slash: false }),
   ...[1, 2, 3].map((level) => command(`heading-${level}`, `Heading ${level}`, `heading-${level}`, `heading title h${level}`, (chain) => chain.setHeading({ level }))),
   command("table", "Table", "table", "table grid rows columns spreadsheet", (chain) => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: false })),
   command("dropdown", "Dropdown", "dropdown", "dropdown toggle collapsible details disclosure", (chain) => chain.setDetails()

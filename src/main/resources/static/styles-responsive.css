@@ -848,7 +848,7 @@
   .editor {
     width: 100%;
     min-height: max(520px, calc(100dvh - 100px));
-    padding: 36px 0 calc(144px + var(--editor-keyboard-gap, 0px)) 32px;
+    padding: 36px 0 calc(max(144px, 42px + var(--editor-dock-height, 56px) + env(safe-area-inset-bottom)) + var(--editor-keyboard-gap, 0px)) 32px;
   }
 
   .title-input {
@@ -943,9 +943,18 @@
   .topbar { row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
   .topbar-actions { max-width: 100%; }
   .slash-command-option, .editor-command-menu button { min-height: 44px; }
-  .toolbar-link-editor { max-width: calc(100vw - 24px); flex-wrap: wrap; }
-  .toolbar-link-editor input { width: min(200px, 50vw); font-size: 16px; }
-  .editor-dock { gap: 1px; }
-  .editor-dock button { width: 35px; height: 38px; }
-  .editor-dock .dock-style { width: 55px; }
+  .toolbar-link-editor input { width: min(200px, 100%); min-height: 44px; font-size: 16px; }
+  .toolbar-link-editor button { min-height: 44px; }
+}
+
+@media (max-width: 480px) {
+  .editor-dock {
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
 }

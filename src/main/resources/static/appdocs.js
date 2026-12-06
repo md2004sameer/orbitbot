@@ -4,12 +4,12 @@ import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
 import { createDocumentController } from "./document-controller.js?v=30";
 import { createDocumentStorage } from "./document-storage.js?v=27";
-import { createDocumentUi } from "./document-ui.js?v=36";
-import { initializeEditorUi } from "./editor-ui.js?v=36";
+import { createDocumentUi } from "./document-ui.js?v=37";
+import { initializeEditorUi } from "./editor-ui.js?v=37";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
 import { createThemeController } from "./theme-controller.js?v=25";
 import { createTrashController } from "./trash-controller.js?v=25";
-import { createWorkspaceHome } from "./workspace-home.js?v=27";
+import { createWorkspaceHome } from "./workspace-home.js?v=28";
 import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=35";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
@@ -41,6 +41,8 @@ const elements = {
   highlightPalette: document.querySelector("#highlight-palette"),
   linkEditor: document.querySelector("#toolbar-link-editor"),
   linkInput: document.querySelector("#toolbar-link-input"),
+  linkText: document.querySelector("#toolbar-link-text"),
+  dockLink: document.querySelector('#editor-dock [data-format="link"]'),
   slashMenu: document.querySelector("#slash-command-menu"),
   slashOptions: document.querySelector("#slash-command-options"),
   slashEmpty: document.querySelector("#slash-command-empty"),
@@ -266,6 +268,7 @@ workspaceHome = createWorkspaceHome({
   getDocuments: () => documents,
   contentToPlainText,
   onOpenDocument: (id) => void documentController.openDocument(id),
+  onToggleFavorite: (id) => void documentController.toggleFavorite(id),
 });
 for (const button of [document.querySelector("#workspace-home"), elements.workspaceBack]) {
   button.addEventListener("click", () => {

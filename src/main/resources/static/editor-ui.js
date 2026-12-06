@@ -1,7 +1,7 @@
 import { AllSelection, Editor, EditorState, TextSelection, closeHistory, createDocument } from "./vendor/editor.js?v=34";
 import { createEditorExtensions } from "./editor-extensions.js?v=36";
-import { slashCommands, commandIcon } from "./editor-commands.js?v=32";
-import { createEditorInsertions } from "./editor-insertions.js?v=32";
+import { slashCommands, commandIcon } from "./editor-commands.js?v=33";
+import { createEditorInsertions } from "./editor-insertions.js?v=33";
 import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=31";
 
 let elements;
@@ -11,6 +11,7 @@ let onContentChange;
 let onResize;
 let toolbarHideTimer = null;
 let toolbarPositionFrame = null;
+let linkTrigger = null;
 let slashRange = null;
 let slashMatches = [];
 let slashActiveIndex = 0;
@@ -223,11 +224,9 @@ function buildColorPalette(palette, colors, kind) {
 function closeFormattingPalettes() {
   elements.textColorPalette.hidden = true;
   elements.highlightPalette.hidden = true;
-  elements.linkEditor.hidden = true;
   elements.toolbar.querySelectorAll("[data-palette]").forEach((button) => {
     button.setAttribute("aria-expanded", "false");
   });
-  elements.toolbar.querySelector('[data-format="link"]')?.setAttribute("aria-expanded", "false");
 }
 
 function hideFormattingToolbar() {
@@ -806,7 +805,8 @@ function positionFormattingToolbar() {
 
 function updateFormattingToolbar() {
   if (!textEditor || textEditor.state.selection.empty
-      || (!textEditor.isFocused && !elements.toolbar.contains(document.activeElement))) {
+      || (!textEditor.isFocused && !elements.toolbar.contains(document.activeElement)
+        && linkTrigger?.closest(".formatting-toolbar") !== elements.toolbar)) {
     hideFormattingToolbar();
     return;
   }
@@ -846,26 +846,66 @@ function updateFormattingToolbar() {
   );
 }
 
-function editLink() {
-  if (elements.toolbar.hidden) {
-    updateFormattingToolbar();
+function closeLinkEditor() {
+  if (!linkTrigger) return;
+  linkTrigger.setAttribute("aria-expanded", "false");
+  linkTrigger = null;
+  elements.linkEditor.hidden = true;
+}
+
+function positionLinkEditor() {
+  if (!linkTrigger) return;
+  const above = linkTrigger === elements.dockLink;
+  const { left } = linkTrigger.getBoundingClientRect();
+  const { top, bottom } = (above ? linkTrigger.parentElement : elements.toolbar).getBoundingClientRect();
+  positionPopup(elements.linkEditor, { left, top, bottom }, {
+    bounds: workspaceBounds(elements.workspace), above,
+  });
+}
+
+function editLink(trigger) {
+  const alreadyOpen = linkTrigger === trigger;
+  closeLinkEditor();
+  if (alreadyOpen) {
+    textEditor.commands.focus(undefined, { scrollIntoView: false });
+    return;
   }
+  insertions.closeMenu();
+  closeSlashMenu();
   closeFormattingPalettes();
-  elements.linkInput.value = textEditor.getAttributes("link").href || "";
+  if (trigger === elements.dockLink) hideFormattingToolbar();
+  linkTrigger = trigger;
+  const href = textEditor.getAttributes("link").href || "";
+  elements.linkInput.value = href;
+  elements.linkInput.setCustomValidity("");
+  elements.linkText.value = "";
+  elements.linkText.hidden = !textEditor.state.selection.empty || Boolean(href);
+  elements.linkEditor.querySelector('[data-action="remove-link"]').hidden = !href;
   elements.linkEditor.hidden = false;
-  elements.toolbar.querySelector('[data-format="link"]').setAttribute("aria-expanded", "true");
+  trigger.setAttribute("aria-expanded", "true");
+  positionLinkEditor();
   elements.linkInput.focus();
 }
 
 function applyLink(href) {
+  const url = href.trim();
+  if (url && !textEditor.can().setLink({ href: url })) {
+    elements.linkInput.setCustomValidity("Enter a valid link URL.");
+    elements.linkInput.reportValidity();
+    return;
+  }
   const chain = textEditor.chain().focus().extendMarkRange("link");
-  if (href.trim()) {
-    chain.setLink({ href: href.trim() }).run();
+  if (url && !elements.linkText.hidden) {
+    chain.insertContent({
+      type: "text", text: elements.linkText.value.trim() || url,
+      marks: [{ type: "link", attrs: { href: url } }],
+    }).run();
+  } else if (url) {
+    chain.setLink({ href: url }).run();
   } else {
     chain.unsetLink().run();
   }
-  elements.linkEditor.hidden = true;
-  elements.toolbar.querySelector('[data-format="link"]').setAttribute("aria-expanded", "false");
+  closeLinkEditor();
   updateFormattingToolbar();
 }
 
@@ -887,7 +927,7 @@ function applyToolbarAction(button) {
   if (command) {
     textEditor.chain().focus()[command]().run();
   } else if (button.dataset.format === "link") {
-    editLink();
+    editLink(button);
   }
 }
 
@@ -947,6 +987,20 @@ function bindFormattingToolbar() {
   });
   elements.linkEditor.querySelector("[data-action='remove-link']").addEventListener("click", () => {
     applyLink("");
+  });
+  elements.linkInput.addEventListener("input", () => elements.linkInput.setCustomValidity(""));
+  elements.linkEditor.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeLinkEditor();
+    textEditor.commands.focus(undefined, { scrollIntoView: false });
+  });
+  elements.linkEditor.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !elements.linkEditor.contains(event.relatedTarget)) closeLinkEditor();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!linkTrigger?.contains(event.target) && !elements.linkEditor.contains(event.target)) closeLinkEditor();
   });
 }
 
@@ -1143,12 +1197,17 @@ textEditor = new Editor({
       "aria-label": "Document body",
       "aria-multiline": "true",
       "aria-describedby": "block-move-help",
-      "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Alt+Enter",
+      "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Alt+Enter Alt+F10",
       "data-placeholder": "Start writing, or type / for commands",
       spellcheck: "true",
     },
     handleKeyDown(_view, event) {
       if (event.isComposing || event.keyCode === 229 || _view.composing) return false;
+      if (event.altKey && event.key === "F10") {
+        event.preventDefault();
+        insertions.focusToolbar();
+        return true;
+      }
       if (slashRange) {
         if (event.key === "ArrowDown") {
           event.preventDefault();
@@ -1193,7 +1252,7 @@ textEditor = new Editor({
           return false;
         }
         event.preventDefault();
-        editLink();
+        editLink(elements.dockLink);
         return true;
       }
       return false;
@@ -1228,7 +1287,7 @@ textEditor = new Editor({
   onBlur() {
     window.setTimeout(() => {
       if (textEditor.isFocused) return;
-      if (!elements.toolbar.contains(document.activeElement)) {
+      if (!elements.toolbar.contains(document.activeElement) && !elements.linkEditor.contains(document.activeElement)) {
         hideFormattingToolbar();
       }
       if (!elements.slashMenu.contains(document.activeElement)) {
@@ -1250,7 +1309,8 @@ textEditor = new Editor({
 bindFormattingToolbar();
 insertions = createEditorInsertions({
   elements, editor: textEditor, getDocumentId: options.getDocumentId, showToast,
-  closeEditorMenus: () => { closeSlashMenu(); hideFormattingToolbar(); },
+  closeEditorMenus: () => { closeSlashMenu(); hideFormattingToolbar(); closeLinkEditor(); },
+  applyFormatting: applyToolbarAction,
 });
 elements.content.addEventListener("compositionstart", closeSlashMenu);
 elements.content.addEventListener("compositionend", () => window.requestAnimationFrame(syncSlashMenu));
@@ -1259,7 +1319,7 @@ window.addEventListener("resize", onResize);
 observeEditorLayout(elements, () => {
   const obscured = Boolean(document.querySelector("dialog[open]")) || elements.appShell.classList.contains("mobile-sidebar-open");
   if (obscured) {
-    hideFormattingToolbar(); closeSlashMenu(); hideBlockControls(); hideTableControls();
+    hideFormattingToolbar(); closeLinkEditor(); closeSlashMenu(); hideBlockControls(); hideTableControls();
   }
   if (!elements.toolbar.hidden) {
     positionFormattingToolbar();
@@ -1270,6 +1330,7 @@ observeEditorLayout(elements, () => {
   positionBlockControls();
   positionTableControls();
   insertions.layout();
+  positionLinkEditor();
 });
 
   return {
@@ -1293,7 +1354,10 @@ observeEditorLayout(elements, () => {
       return true;
     },
     hideBlockControls,
-    hideFormattingToolbar,
+    hideFormattingToolbar() {
+      hideFormattingToolbar();
+      closeLinkEditor();
+    },
     hideTableControls,
     updateWordCount,
     syncDocument: insertions.syncDocument,
