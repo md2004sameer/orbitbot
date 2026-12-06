@@ -1,6 +1,7 @@
 package com.orbitbot.controller;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,6 +35,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import com.orbitbot.model.Document;
 import com.orbitbot.dto.AiUsageResponse;
@@ -47,6 +51,8 @@ import com.orbitbot.service.AiUsageService;
 import com.orbitbot.util.DocumentContentText;
 import com.orbitbot.service.WhatsAppShareService;
 
+import tools.jackson.databind.ObjectMapper;
+
 @RestController
 @RequestMapping("/api/documents")
 public class DocumentController {
@@ -57,6 +63,7 @@ public class DocumentController {
     private final GuestSessionService guestSessionService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final AiUsageService aiService;
+    private final ObjectMapper objectMapper;
 
     public DocumentController(
             DocumentService documentService,
@@ -64,13 +71,15 @@ public class DocumentController {
             WhatsAppShareService whatsAppShareService,
             GuestSessionService guestSessionService,
             org.springframework.jdbc.core.JdbcTemplate jdbc,
-            AiUsageService aiService) {
+            AiUsageService aiService,
+            ObjectMapper objectMapper) {
         this.documentService = documentService;
         this.documentExportService = documentExportService;
         this.whatsAppShareService = whatsAppShareService;
         this.guestSessionService = guestSessionService;
         this.jdbc = jdbc;
         this.aiService = aiService;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping
@@ -157,7 +166,7 @@ public class DocumentController {
                 id, resolveOwner(principal, session), request.title(), request.content(), request.contentJson(), request.revision()));
     }
 
-    @PostMapping("/{id}/ai")
+    @PostMapping(value = "/{id}/ai", headers = "X-OrbitBot-Stream!=true")
     public ResponseEntity<AiResponse> askAi(
             @PathVariable String id,
             @Valid @RequestBody AiRequest request,
@@ -165,10 +174,33 @@ public class DocumentController {
             @AuthenticationPrincipal AppUserDetails principal,
             HttpSession session,
             HttpServletRequest servletRequest) {
-        DocumentOwner owner = resolveOwner(principal, session);
+        var edit = prepareAi(id, request, idempotencyKey, resolveOwner(principal, session),
+                servletRequest.getRemoteAddr(), false);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(aiResponse(aiService.respond(edit.execution(), null), edit));
+    }
+
+    @PostMapping(value = "/{id}/ai", headers = "X-OrbitBot-Stream=true")
+    public ResponseEntity<StreamingResponseBody> askAiStream(
+            @PathVariable String id,
+            @Valid @RequestBody AiRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
+            @AuthenticationPrincipal AppUserDetails principal,
+            HttpSession session,
+            HttpServletRequest servletRequest,
+            HttpServletResponse servletResponse) {
+        var edit = prepareAi(id, request, idempotencyKey, resolveOwner(principal, session),
+                servletRequest.getRemoteAddr(), true);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header("X-Accel-Buffering", "no")
+                .contentType(MediaType.APPLICATION_NDJSON).body(output -> streamAi(output, servletResponse, edit));
+    }
+
+    private DocumentAiRequest prepareAi(String id, AiRequest request, UUID idempotencyKey,
+            DocumentOwner owner, String address, boolean stream) {
         Document document = documentService.getDocument(id, owner);
         if (request.revision() != null && document.getRevision() != request.revision()) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The document changed. Request a fresh edit.");
         }
         String documentText = DocumentContentText.toPlainText(document.getContent());
         if (documentText.length() > 50000) documentText = documentText.substring(0, 50000);
@@ -176,10 +208,10 @@ public class DocumentController {
         String scope = request.scope() == null ? "document" : request.scope();
         if (("selected".equals(scope) || "section".equals(scope))
                 && (request.selectedText() == null || request.selectedText().isBlank())) {
-            return ResponseEntity.badRequest().build();
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select text for this edit.");
         }
-        AiUsageService.Answer answer = aiService.respond(
-                owner, servletRequest.getRemoteAddr(), idempotencyKey, id,
+        AiUsageService.Execution execution = aiService.reserve(
+                owner, address, idempotencyKey, id,
                 document.getTitle(),
                 documentText,
                 request.structure(),
@@ -188,24 +220,70 @@ public class DocumentController {
                 request.instruction(),
                 request.conversation().stream()
                         .map(message -> new DeepSeekAiService.ConversationMessage(message.role(), message.content()))
-                        .toList());
-        DeepSeekAiService.AiResult result = answer.result();
-        Document latest = documentService.getDocument(id, owner);
-        if (latest.getRevision() != document.getRevision()) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
-        }
+                        .toList(), stream);
         String editableText = "document".equals(scope) ? authorizedDocumentText : request.selectedText();
+        return new DocumentAiRequest(execution, id, owner, scope, editableText, document.getRevision());
+    }
+
+    private void streamAi(OutputStream output, HttpServletResponse response, DocumentAiRequest edit) {
+        var events = new AiResponseStream(output, response);
+        events.send("started", true);
+        try {
+            var answer = aiService.respond(edit.execution(), preview -> events.send("preview", preview));
+            events.send("result", aiResponse(answer, edit));
+        } catch (DeepSeekAiService.AiUnavailableException failure) {
+            events.send("error", failure.getMessage());
+        } catch (ResponseStatusException failure) {
+            events.send("error", failure.getReason());
+        } catch (IllegalArgumentException failure) {
+            events.send("error", "The document is no longer available.");
+        }
+    }
+
+    private AiResponse aiResponse(AiUsageService.Answer answer, DocumentAiRequest edit) {
+        DeepSeekAiService.AiResult result = answer.result();
+        Document latest = documentService.getDocument(edit.id(), edit.owner());
+        if (latest.getRevision() != edit.revision()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The document changed. Request a fresh edit.");
+        }
         List<AiEditResponse> changes = result.changes().stream()
                 .filter(change -> {
-                    if ("cursor".equals(scope)) {
+                    if ("cursor".equals(edit.scope())) {
                         return change.anchor().isEmpty() && !change.replacement().isBlank();
                     }
-                    return countOccurrences(editableText, change.anchor()) == 1;
+                    return countOccurrences(edit.editableText(), change.anchor()) == 1;
                 })
                 .map(change -> new AiEditResponse(change.kind(), change.anchor(), change.replacement(), change.summary()))
                 .toList();
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(new AiResponse(result.answer(), changes, document.getRevision(), answer.usage()));
+        List<DeepSeekAiService.AiOperation> operations = result.operations();
+        return new AiResponse(result.answer(), changes, operations, edit.revision(), answer.usage());
+    }
+
+    private record DocumentAiRequest(AiUsageService.Execution execution, String id, DocumentOwner owner,
+            String scope, String editableText, long revision) {}
+
+    private final class AiResponseStream {
+        private final OutputStream output;
+        private final HttpServletResponse response;
+        private boolean disconnected;
+
+        private AiResponseStream(OutputStream output, HttpServletResponse response) {
+            this.output = output;
+            this.response = response;
+        }
+
+        private synchronized void send(String type, Object payload) {
+            if (disconnected) return;
+            byte[] event = objectMapper.writeValueAsBytes(Map.of("type", type, "data", payload));
+            try {
+                output.write(event);
+                output.write('\n');
+                response.flushBuffer();
+            } catch (IOException exception) {
+                // The provider exchange can still finish and settle usage after the browser disconnects.
+                disconnected = true;
+            }
+        }
     }
 
     @PutMapping("/{id}/organization")
@@ -336,7 +414,8 @@ public class DocumentController {
             @Pattern(regexp="user|assistant") String role,
             @NotBlank @Size(max=4000) String content) {}
     public record AiEditResponse(String kind, String anchor, String replacement, String summary) {}
-    public record AiResponse(String answer, List<AiEditResponse> changes, long revision, AiUsageResponse usage) {}
+    public record AiResponse(String answer, List<AiEditResponse> changes,
+            List<DeepSeekAiService.AiOperation> operations, long revision, AiUsageResponse usage) {}
     public record AiQuotaError(String code, String message) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
         static VersionSummary from(DocumentVersion version) {

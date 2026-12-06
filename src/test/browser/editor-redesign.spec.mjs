@@ -188,14 +188,14 @@ test('image dialog validates HTTPS and keeps a readable failure state after relo
   await page.getByLabel('HTTPS image URL', { exact: true }).fill('https://images.example.test/missing.png');
   await page.getByLabel('Alt text (optional)', { exact: true }).fill('A useful photo description');
   await page.locator('#editor-insert-dialog').getByRole('button', { name: 'Insert', exact: true }).click();
-  await expect(page.locator('.editor-image figcaption')).toHaveText("Image couldn't load: A useful photo description");
+  await expect(page.locator('.editor-image figcaption[role="status"]')).toHaveText("Image couldn't load: A useful photo description");
   await saved(page);
   const stored = await (await page.request.get(`/api/documents/${entry.id}`)).json();
   expect(stored.content).toContain('<img');
   expect(stored.contentJson.content.some(node => node.type === 'image')).toBe(true);
   await page.reload();
   await page.locator('#home-recent button').click();
-  await expect(page.locator('.editor-image figcaption')).toContainText('A useful photo description');
+  await expect(page.locator('.editor-image figcaption[role="status"]')).toContainText('A useful photo description');
   const text = await (await page.request.get(`/api/documents/${entry.id}/export/txt`)).text();
   expect(text).toContain('A useful photo description (https://images.example.test/missing.png)');
 });
@@ -451,6 +451,200 @@ test('AI checklist action converts selected paragraphs without an AI request', a
   expect(aiRequests).toBe(0);
 });
 
+test('AI operations use stable block targets, apply as one undoable transaction, and validate atomically', async ({ page }) => {
+  await note(page, '<p>Important note.</p>');
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    const structure = JSON.parse(request.structure);
+    const blockId = structure.document.content[0].attrs.blockId;
+    if (request.instruction.includes('invalid heading')) {
+      await route.fulfill({ json: {
+        operations: [
+          {
+            action: 'set_mark',
+            target: { kind: 'block', blockId, anchor: 'Important' },
+            attributes: { bold: true },
+            summary: 'Bold the important word',
+          },
+          {
+            action: 'set_heading',
+            target: { kind: 'block', blockId },
+            attributes: { level: 9 },
+            summary: 'Set an invalid heading level',
+          },
+        ],
+      } });
+      return;
+    }
+    await route.fulfill({ json: {
+      answer: 'I prepared two formatting operations.',
+      operations: [
+        {
+          action: 'set_mark',
+          target: { kind: 'block', blockId, anchor: 'Important' },
+          attributes: { bold: true, color: '#2563eb', highlight: true },
+          summary: 'Emphasize the important word',
+        },
+        {
+          action: 'set_alignment',
+          target: { kind: 'block', blockId },
+          attributes: { alignment: 'center' },
+          summary: 'Center the paragraph',
+        },
+      ],
+    } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-assistant-input').fill('Highlight and center the important word.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(2);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  const paragraph = page.locator('.tiptap-content p');
+  await expect(paragraph.locator('strong')).toHaveText('Important');
+  await expect(paragraph).toHaveCSS('text-align', 'center');
+  await expect(paragraph.locator('strong')).toHaveCSS('color', 'rgb(37, 99, 235)');
+  await expect(page.locator('.ai-inline-undo')).toBeVisible();
+  await page.locator('.ai-inline-undo').click();
+  await expect(paragraph).toHaveText('Important note.');
+  await expect(paragraph).not.toHaveCSS('text-align', 'center');
+
+  await page.locator('#ai-assistant-input').fill('Apply a valid mark and an invalid heading.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(2);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  await expect(page.locator('#toast')).toContainText('No changes were applied');
+  await expect(paragraph).toHaveText('Important note.');
+  await expect(paragraph.locator('strong')).toHaveCount(0);
+});
+
+test('AI operations cannot change a block outside the requested selection', async ({ page }) => {
+  await note(page, '<p>Selected sentence.</p><p>Keep this paragraph.</p>');
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const { structure, scope } = route.request().postDataJSON();
+    const context = JSON.parse(structure);
+    expect(scope).toBe('selected');
+    expect(context.selection.range.to).toBeGreaterThan(context.selection.range.from);
+    const outside = context.document.content[1].attrs.blockId;
+    await route.fulfill({ json: { operations: [
+      { action: 'set_mark', target: { kind: 'selection' }, attributes: { bold: true } },
+      { action: 'delete_block', target: { kind: 'block', blockId: outside }, attributes: {} },
+    ] } });
+  });
+
+  const paragraphs = page.locator('.tiptap-content p');
+  await paragraphs.first().evaluate(paragraph => {
+    paragraph.closest('[contenteditable]').focus();
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await page.locator('[data-ai-ask]').click();
+  await page.locator('#ai-assistant-input').fill('Bold this sentence.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(2);
+  await expect(page.locator('.ai-operation-review-card').last()).toContainText('Keep this paragraph.');
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  await expect(page.locator('#toast')).toContainText('outside your selection');
+  await expect(paragraphs).toHaveText(['Selected sentence.', 'Keep this paragraph.']);
+  await expect(paragraphs.locator('strong')).toHaveCount(0);
+});
+
+test('AI operations keep sequential cursor insertions in order and respect plain text format', async ({ page }) => {
+  await note(page, '<p>Opening.</p>');
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    const context = JSON.parse(request.structure);
+    expect(context.cursor.activeBlockId).toBe(context.document.content[0].attrs.blockId);
+    expect(context.revision).toBe(request.revision);
+    await route.fulfill({ json: { operations: [
+      { action: 'insert_content', target: { kind: 'cursor' }, attributes: {}, content: ' **literal**', format: 'text' },
+      { action: 'insert_content', target: { kind: 'cursor' }, attributes: {}, content: ' then this', format: 'text' },
+    ] } });
+  });
+
+  const editor = page.locator('.tiptap-content');
+  await editor.locator('p').click();
+  await editor.press('End');
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-assistant-input').fill('Insert two pieces of literal text.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(2);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  await expect(editor.locator('p')).toContainText('Opening. **literal** then this');
+  await expect(editor.locator('strong')).toHaveCount(0);
+});
+
+test('AI table operations create and update native Tiptap tables', async ({ page }) => {
+  await note(page, '<p>Quarterly work.</p>');
+  let requestNumber = 0;
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    const structure = JSON.parse(request.structure);
+    requestNumber += 1;
+    if (requestNumber === 1) {
+      await route.fulfill({ json: {
+        operations: [{
+          action: 'create_table',
+          target: { kind: 'document_end' },
+          attributes: {
+            rows: 2,
+            columns: 2,
+            headerRow: true,
+            cells: [['Task', 'Status'], ['Deploy', 'Ready']],
+          },
+          summary: 'Create a task status table',
+        }],
+      } });
+      return;
+    }
+    const table = structure.document.content.find((node) => node.type === 'table');
+    await route.fulfill({ json: {
+      operations: [
+        {
+          action: 'update_table_cell',
+          target: { kind: 'block', blockId: table.attrs.blockId },
+          attributes: { row: 0, column: 0 },
+          content: 'Work item',
+          summary: 'Rename the first column',
+        },
+        {
+          action: 'add_table_row',
+          target: { kind: 'block', blockId: table.attrs.blockId },
+          attributes: { index: 2 },
+          summary: 'Add a row',
+        },
+        {
+          action: 'add_table_column',
+          target: { kind: 'block', blockId: table.attrs.blockId },
+          attributes: { index: 2 },
+          summary: 'Add a column',
+        },
+      ],
+    } });
+  });
+
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-assistant-input').fill('Create a task status table.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(1);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  const table = page.locator('.tiptap-content table');
+  await expect(table).toHaveCount(1);
+  await expect(table.locator('tr')).toHaveCount(2);
+  await expect(table.locator('th').first()).toHaveText('Task');
+
+  await page.locator('#ai-assistant-input').fill('Rename the first column, then add a row and column.');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-operation-review-card')).toHaveCount(3);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept all' }).click();
+  await expect(table.locator('tr')).toHaveCount(3);
+  await expect(table.locator('tr').first().locator('th').first()).toHaveText('Work item');
+  await expect(table.locator('tr').first().locator('th')).toHaveCount(3);
+  await expect(table.locator('tr').last().locator('td, th')).toHaveCount(3);
+  await saved(page);
+});
+
 test('selection actions review edits inline and undo keeps earlier typing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const entry = await note(page, '<p><strong>Draft copy.</strong></p>');
@@ -553,14 +747,14 @@ test('@bot opens the assistant with the instruction removed from the document', 
 });
 
 test('@bot can propose insertion at an empty writing cursor', async ({ page }) => {
-  const entry = await note(page, '<p></p>');
+  await note(page, '<p></p>');
   await page.route('**/api/documents/*/ai', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         answer: 'Here is an opening you can review.',
-        revision: entry.revision,
+        revision: route.request().postDataJSON().revision,
         changes: [{ anchor: '', replacement: 'A thoughtful opening.', summary: 'Start the document' }],
       }),
     });

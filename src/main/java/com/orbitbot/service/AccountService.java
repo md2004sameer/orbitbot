@@ -97,12 +97,16 @@ public class AccountService {
     }
 
     public static final class EmailAlreadyRegisteredException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         public EmailAlreadyRegisteredException() {
             super("An account with this email already exists");
         }
     }
 
     public static final class InvalidCurrentPasswordException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         public InvalidCurrentPasswordException() {
             super("Current password is incorrect");
         }

@@ -31,6 +31,9 @@ async function openWorkspace(page) {
   await page.goto('/');
   await expect(page.locator('#workspace-loading')).toBeHidden();
   await expect(page.locator('#workspace-error')).toBeHidden();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const skipTour = page.locator('#onboarding-dialog[open] #onboarding-skip');
+  if (await skipTour.isVisible()) await skipTour.click();
 }
 async function mutate(page, method, url, data) {
   const csrf = await (await page.request.get('/api/auth/csrf')).json();
@@ -57,6 +60,33 @@ test('startup failure shows recovery and retry opens the workspace', async ({ pa
   await page.unroute('**/appdocs.js*');
   await page.locator('#workspace-retry').click();
   await expect(page.locator('#welcome-state')).toBeVisible();
+});
+
+test('search crawlers can discover public pages and preview images without running the editor', async ({ request }) => {
+  const canonical = 'https://www.orbitbot.in';
+  const home = await (await request.get('/')).text();
+  expect(home).toContain(`rel="canonical" href="${canonical}/"`);
+  expect(home).toContain('"@type": "WebSite"');
+  expect(home).toContain('href="/landing.html"');
+  expect(home).toContain(`property="og:image" content="${canonical}/social-preview.png"`);
+
+  const robots = await (await request.get('/robots.txt')).text();
+  expect(robots).toContain('Disallow: /api/');
+  expect(robots).toContain(`Sitemap: ${canonical}/sitemap.xml`);
+  const sitemap = await (await request.get('/sitemap.xml')).text();
+  const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
+  expect(urls).toContain(`${canonical}/landing.html`);
+  for (const url of urls) {
+    expect(url.startsWith(`${canonical}/`)).toBeTruthy();
+    const response = await request.get(new URL(url).pathname);
+    expect(response.ok(), url).toBeTruthy();
+    expect(await response.text()).toContain(`rel="canonical" href="${url}"`);
+  }
+  for (const image of ['/favicon.png', '/social-preview.png']) {
+    const response = await request.get(image);
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()['content-type']).toBe('image/png');
+  }
 });
 
 test('stalled session request times out with a retry action', async ({ page }) => {

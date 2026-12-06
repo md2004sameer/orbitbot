@@ -1,11 +1,37 @@
 const LOCAL_DRAFT_PREFIX = "orbitbot.document-draft.v2:";
 const LOCAL_DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+async function readAiStream(response, onPreview) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (pending + value).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "preview" && typeof event.data === "string") onPreview(event.data);
+        if (event.type === "error") throw new Error(event.data);
+        if (event.type === "result") return event.data;
+      }
+    }
+    throw new Error("The AI response ended before it was complete. Try again.");
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 12000, onPreview) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
+    if (onPreview && response.ok && response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
+      return { response, streamedResult: await readAiStream(response, onPreview) };
+    }
     // Consume the body under the same deadline as the connection.
     const body = await response.text();
     return { response, body };
@@ -175,11 +201,12 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
 
   async function request(url, options = {}) {
     const method = (options.method || "GET").toUpperCase();
-    const { timeoutMs = 12000, ...requestOptions } = options;
+    const { timeoutMs = 12000, onPreview, ...requestOptions } = options;
     const headers = {
       ...(requestOptions.body && !(requestOptions.body instanceof URLSearchParams) ? { "Content-Type": "application/json" } : {}),
       ...requestOptions.headers,
     };
+    if (onPreview) headers["X-OrbitBot-Stream"] = "true";
     if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
       if (!csrfToken) {
         const { response: csrfResponse, body: csrfBody } = await fetchWithTimeout("/api/auth/csrf");
@@ -193,11 +220,11 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
       headers[csrfHeaderName] = csrfToken;
     }
 
-    const { response, body } = await fetchWithTimeout(url, {
+    const { response, body, streamedResult } = await fetchWithTimeout(url, {
       ...requestOptions,
       method,
       headers,
-    }, timeoutMs);
+    }, timeoutMs, onPreview);
 
     if (!response.ok) {
       let message = `Request failed (${response.status})`;
@@ -223,7 +250,7 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
     if (response.status === 204) {
       return null;
     }
-    return JSON.parse(body);
+    return streamedResult ?? JSON.parse(body);
   }
 
   return {

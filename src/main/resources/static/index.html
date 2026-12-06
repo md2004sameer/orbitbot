@@ -4,24 +4,40 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OrbitBot — Free AI Document Editor &amp; Notes App</title>
-    <meta name="description" content="Write, organize and improve your documents with OrbitBot AI. Create notes, edit rich text, export PDFs and manage your workspace online." />
+    <meta name="description" content="Write notes and format documents in OrbitBot, a free online editor with AI-assisted edits, autosave, version history, and PDF and Word export." />
     <meta name="author" content="OrbitBot" />
     <meta name="application-name" content="OrbitBot" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <link rel="canonical" href="https://www.orbitbot.in/" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OrbitBot" />
     <meta property="og:title" content="OrbitBot — Free AI Document Editor &amp; Notes App" />
-    <meta property="og:description" content="Write, organize, search, and sync your notes in a clean, secure online workspace." />
+    <meta property="og:description" content="Write notes and format documents with AI-assisted edits, autosave, version history, and PDF and Word export." />
     <meta property="og:url" content="https://www.orbitbot.in/" />
     <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://www.orbitbot.in/social-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="OrbitBot, a free online document editor with AI-assisted editing, autosave, and PDF and Word export." />
 
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="OrbitBot — Free AI Document Editor &amp; Notes App" />
-    <meta name="twitter:description" content="Write, organize, search, and sync your notes in a clean, secure online workspace." />
+    <meta name="twitter:description" content="Write notes and format documents with AI-assisted edits, autosave, version history, and PDF and Word export." />
+    <meta name="twitter:image" content="https://www.orbitbot.in/social-preview.png" />
+    <meta name="twitter:image:alt" content="OrbitBot, a free online document editor." />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "OrbitBot",
+        "url": "https://www.orbitbot.in/"
+      }
+    </script>
 
     <script type="application/ld+json">
       {
@@ -46,9 +62,9 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=35" />
+    <link rel="stylesheet" href="/stylesdocs.css?v=36" />
     <script defer src="/vendor/analytics.js?v=1"></script>
-    <script defer src="/workspace-bootstrap.js?v=37"></script>
+    <script defer src="/workspace-bootstrap.js?v=39"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -215,7 +231,7 @@
         <section class="editor-wrap" aria-label="Document editor">
           <noscript>
             <style>#workspace-loading { display: none; }</style>
-            <p class="workspace-error">Enable JavaScript to open your workspace.</p>
+            <p class="workspace-error">Enable JavaScript to open your workspace, or <a href="/landing.html">learn about OrbitBot</a>.</p>
           </noscript>
           <div class="workspace-loading" id="workspace-loading" role="status">
             <span class="loading-indicator" aria-hidden="true"></span>
@@ -245,7 +261,7 @@
               <span class="art-leaf"></span>
               </div>
               <h2>Start anywhere.</h2>
-              <p class="welcome-copy">A note, a thought, a plan for later.<br />Make a little space for whatever's on your mind.</p>
+              <p class="welcome-copy">Write and format notes with autosave, AI-assisted editing, and version history. Export your work to PDF or Word. <a href="/landing.html">Explore OrbitBot’s features</a>.</p>
               <p class="keyboard-hint">Create a document with <kbd>⌘</kbd> <kbd>N</kbd></p>
             </div>
             <div id="home-collections" class="home-collections" hidden>

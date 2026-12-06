@@ -3,6 +3,8 @@ package com.orbitbot.exception;
 import java.time.OffsetDateTime;
 
 public class AiQuotaExceededException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
     private final Reason reason;
     private final OffsetDateTime retryAt;
 

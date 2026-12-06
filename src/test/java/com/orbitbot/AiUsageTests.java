@@ -3,6 +3,7 @@ package com.orbitbot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -82,7 +83,7 @@ class AiUsageTests {
         registry.add("DEEPSEEK_API_KEY", () -> "test-key");
         registry.add("DEEPSEEK_BASE_URL", () -> "http://127.0.0.1:" + PROVIDER.getAddress().getPort());
         registry.add("DEEPSEEK_TIMEOUT_SECONDS", () -> "5");
-        registry.add("AI_QUOTA_DAILY_BUDGET_USD", () -> "0.025");
+        registry.add("AI_QUOTA_DAILY_BUDGET_USD", () -> "0.030");
     }
 
     @BeforeEach
@@ -139,7 +140,8 @@ class AiUsageTests {
 
     @Test
     void simultaneousRequestsCannotBypassConcurrencyIdempotencyOrGlobalBudget() throws Exception {
-        TestDocument note = createDocument("a".repeat(6_000));
+        TestDocument note = createDocument("a".repeat(4_800));
+        TestDocument sameAccountNote = createDocument(note.session(), "Same guest");
         TestDocument anotherGuest = createDocument("Other guest");
         UUID key = UUID.randomUUID();
         var reachedProvider = new CountDownLatch(1);
@@ -153,7 +155,7 @@ class AiUsageTests {
                 assertThat(globalReserved()).isPositive();
                 ask(note, FIRST_IP, key).andExpect(status().isConflict())
                         .andExpect(jsonPath("$.code").value("DUPLICATE_REQUEST"));
-                ask(note, SECOND_IP, UUID.randomUUID()).andExpect(status().isTooManyRequests())
+                ask(sameAccountNote, SECOND_IP, UUID.randomUUID()).andExpect(status().isTooManyRequests())
                         .andExpect(jsonPath("$.code").value("CONCURRENCY_LIMIT"));
                 ask(anotherGuest, FIRST_IP, UUID.randomUUID()).andExpect(status().isTooManyRequests())
                         .andExpect(jsonPath("$.code").value("CONCURRENCY_LIMIT"));
@@ -204,7 +206,7 @@ class AiUsageTests {
                 start.await();
                 try {
                     quotas.reserve(new Subject(SubjectType.ACCOUNT, "racing-account-" + index),
-                            null, UUID.randomUUID(), "note", "test-model", 1_000);
+                            null, UUID.randomUUID(), "note", "test-model", 2_000);
                     return true;
                 } catch (AiQuotaExceededException exception) {
                     assertThat(exception.reason()).isEqualTo(AiQuotaExceededException.Reason.GLOBAL_BUDGET);
@@ -217,7 +219,7 @@ class AiUsageTests {
                 if (attempt.get(5, TimeUnit.SECONDS)) accepted++;
             }
             assertThat(accepted).isEqualTo(2);
-            assertThat(globalReserved()).isEqualTo(2 * (1_000 + 2_048L));
+            assertThat(globalReserved()).isEqualTo(2 * (2_000 + 2_048L));
         }
     }
 
@@ -282,8 +284,47 @@ class AiUsageTests {
         assertThat(PROVIDER_CALLS.get()).isZero();
     }
 
+    @Test
+    void streamsAnAnswerBeforeTheValidatedBatchAndSettlesFinalUsage() throws Exception {
+        UUID key = UUID.randomUUID();
+        TestDocument note = createDocument("A draft");
+        var delta = JSON.createObjectNode();
+        delta.putArray("choices").addObject().putObject("delta").put("content", "{\"answer\":\"Here is");
+        var finish = JSON.createObjectNode();
+        finish.putArray("choices").addObject().putObject("delta")
+                .put("content", " the answer.\",\"operations\":[]}");
+        String upstream = "data: " + delta + "\n\ndata: " + finish + """
+
+
+                data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}
+
+                data: [DONE]
+
+                """;
+        reply = new Reply(200, upstream, null, null, "text/event-stream");
+        var response = mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .header("X-OrbitBot-Stream", "true").header("Idempotency-Key", key.toString())
+                        .contentType("application/json")
+                        .content("{\"instruction\":\"Help me.\",\"revision\":1}"))
+                .andExpect(request().asyncStarted()).andReturn();
+        String[] lines = mvc.perform(asyncDispatch(response)).andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/x-ndjson"))
+                .andReturn().getResponse().getContentAsString().split("\n");
+        assertThat(JSON.readTree(lines[0]).path("type").asText()).isEqualTo("started");
+        assertThat(JSON.readTree(lines[1]).path("data").asText()).isEqualTo("Here is");
+        var result = JSON.readTree(lines[lines.length - 1]);
+        assertThat(result.path("type").asText()).isEqualTo("result");
+        assertThat(result.at("/data/answer").asText()).isEqualTo("Here is the answer.");
+        assertThat(result.at("/data/usage/remainingTokens").asInt()).isEqualTo(19_880);
+        assertThat(logValue(key, "status", String.class)).isEqualTo("SUCCESS");
+        assertThat(globalReserved()).isZero();
+    }
+
     private TestDocument createDocument(String text) throws Exception {
-        var session = new MockHttpSession();
+        return createDocument(new MockHttpSession(), text);
+    }
+
+    private TestDocument createDocument(MockHttpSession session, String text) throws Exception {
         var response = mvc.perform(post("/api/documents").session(session).with(csrf())
                         .contentType("application/json")
                         .content(JSON.createObjectNode().put("title", "Note").put("content", text).toString()))
@@ -333,6 +374,7 @@ class AiUsageTests {
                         }
                     }
                     byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", response.contentType());
                     exchange.sendResponseHeaders(response.status(), body.length);
                     exchange.getResponseBody().write(body);
                 }
@@ -356,6 +398,10 @@ class AiUsageTests {
         }
     }
 
-    private record Reply(int status, String body, CountDownLatch entered, CountDownLatch release) {}
+    private record Reply(int status, String body, CountDownLatch entered, CountDownLatch release, String contentType) {
+        private Reply(int status, String body, CountDownLatch entered, CountDownLatch release) {
+            this(status, body, entered, release, "application/json");
+        }
+    }
     private record TestDocument(MockHttpSession session, String id) {}
 }

@@ -664,6 +664,7 @@ export function createDocumentUi({
     const replaced = editorUi.loadDocument(
       editorContentFromStored(activeDocument?.content || ""),
       documentId !== renderedDocumentId,
+      activeDocument?.contentJson,
     );
     renderedDocumentId = documentId;
     editorUi.syncDocument();

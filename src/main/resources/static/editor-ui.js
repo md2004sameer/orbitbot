@@ -1,7 +1,7 @@
 import { AllSelection, Editor, EditorState, TextSelection, closeHistory, createDocument } from "./vendor/editor.js?v=34";
-import { createEditorExtensions } from "./editor-extensions.js?v=34";
-import { slashCommands, commandIcon } from "./editor-commands.js?v=31";
-import { createEditorInsertions } from "./editor-insertions.js?v=31";
+import { createEditorExtensions } from "./editor-extensions.js?v=36";
+import { slashCommands, commandIcon } from "./editor-commands.js?v=32";
+import { createEditorInsertions } from "./editor-insertions.js?v=32";
 import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=31";
 
 let elements;
@@ -1274,8 +1274,17 @@ observeEditorLayout(elements, () => {
 
   return {
     editor: textEditor,
-    loadDocument(content, switched) {
-      const doc = createDocument(content, textEditor.schema, textEditor.options.parseOptions);
+    loadDocument(content, switched, structure) {
+      const { schema, options } = textEditor;
+      let doc;
+      if (structure?.type === "doc") {
+        try {
+          doc = createDocument(structure, schema, options.parseOptions, { errorOnInvalidContent: true });
+        } catch {
+          // Existing notes retain an HTML copy when their JSON uses an older schema.
+        }
+      }
+      doc ??= createDocument(content, schema, options.parseOptions);
       if (!switched && textEditor.state.doc.eq(doc)) return false;
       // Let editor plugins repair the incoming content before resetting history.
       textEditor.chain().setMeta("addToHistory", false).setContent(doc, { emitUpdate: false }).run();

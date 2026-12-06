@@ -91,6 +91,8 @@ The default application budget is USD 1.00 per UTC day. Change it with `AI_QUOTA
 
 `GET /api/ai/usage` returns the caller's remaining requests and tokens. `POST /api/documents/{id}/ai` includes updated usage on success. Clients can send a UUID in the `Idempotency-Key` header to prevent duplicate provider calls. Submitting the same key again returns HTTP 409. An ambiguous provider failure retains its full reservation against the original UTC day, and the reconciliation job releases stale concurrency slots after their five-minute lease expires.
 
+The editor sends a bounded Tiptap document snapshot with stable block IDs, the selection or cursor, the saved revision, and writing preferences. The assistant streams its answer and presents proposed operations for review when generation finishes. Accepting an operation batch applies it as one undoable edit. The AI endpoint also supports a regular JSON response for clients that omit `X-OrbitBot-Stream: true`.
+
 ## Checks and editor bundle
 
 Run backend checks and build the release with `./gradlew test bootJar`. Run restart and persistence checks with `npm run test:persistence` afterward.

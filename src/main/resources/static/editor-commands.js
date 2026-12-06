@@ -42,6 +42,26 @@ export const editorCommands = [
   command("callout", "Callout", "callout", "callout note important", (chain) => chain.wrapIn("callout")),
 ];
 
+export const aiOperationRegistry = Object.freeze({
+  insert_content: { title: "Insert content", category: "writing" },
+  replace_text: { title: "Replace text", category: "writing" },
+  set_mark: { title: "Format text", category: "formatting" },
+  set_heading: { title: "Set heading", category: "structure" },
+  set_task_checked: { title: "Update checklist item", category: "structure" },
+  set_alignment: { title: "Align block", category: "layout" },
+  insert_block: { title: "Insert block", category: "structure" },
+  delete_block: { title: "Delete block", category: "structure" },
+  duplicate_block: { title: "Duplicate block", category: "structure" },
+  move_block: { title: "Move block", category: "structure" },
+  create_table: { title: "Create table", category: "structure" },
+  update_table_cell: { title: "Update table cell", category: "structure" },
+  add_table_row: { title: "Add table row", category: "structure" },
+  add_table_column: { title: "Add table column", category: "structure" },
+  insert_image: { title: "Insert image", category: "media" },
+  set_image_caption: { title: "Set image caption", category: "media" },
+  set_document_title: { title: "Set document title", category: "document" },
+});
+
 export const slashCommands = editorCommands.filter((entry) => entry.slash !== false);
 
 export function commandChain(editor, context, check = false) {

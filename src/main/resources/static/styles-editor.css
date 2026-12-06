@@ -1605,6 +1605,10 @@ kbd {
   padding: 9px 0 0 1px;
 }
 
+.tiptap-content [data-type="details"]:not(.is-open) > div > [data-type="detailsContent"] {
+  display: none;
+}
+
 .tiptap-content .editor-image {
   max-width: 100%;
   margin: 20px 0;

@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -17,11 +18,13 @@ import com.orbitbot.config.AiQuotaProperties;
 import com.orbitbot.dto.AiUsageResponse;
 import com.orbitbot.model.AiDailyUsage.Subject;
 import com.orbitbot.model.AiDailyUsage.SubjectType;
+import com.orbitbot.model.AiUsageLog;
 import com.orbitbot.model.AiUsageLog.Status;
 import com.orbitbot.repository.AiDailyUsageRepository;
 import com.orbitbot.service.DeepSeekAiService.AiResult;
 import com.orbitbot.service.DeepSeekAiService.AiUnavailableException;
 import com.orbitbot.service.DeepSeekAiService.ConversationMessage;
+import com.orbitbot.service.DeepSeekAiService.PreparedRequest;
 
 @Service
 public class AiUsageService {
@@ -38,28 +41,32 @@ public class AiUsageService {
         this.dailyUsage = dailyUsage;
     }
 
-    public Answer respond(DocumentOwner owner, String address, UUID idempotencyKey, String documentId,
+    public Execution reserve(DocumentOwner owner, String address, UUID idempotencyKey, String documentId,
             String title, String documentText, String documentStructure, String selectedText, String scope, String instruction,
-            List<ConversationMessage> conversation) {
+            List<ConversationMessage> conversation, boolean stream) {
         var prepared = provider.prepare(title, documentText, documentStructure, selectedText, scope, instruction, conversation,
-                properties.maxOutputTokens());
+                properties.maxOutputTokens(), stream);
         Subject subject = subjectFor(owner);
         String guestIpId = owner.guestId() == null ? null : hashAddress(address);
         UUID requestId = idempotencyKey == null ? UUID.randomUUID() : idempotencyKey;
         var reservation = quotas.reserve(subject, guestIpId, requestId, documentId, prepared.model(),
                 prepared.estimatedInputTokens());
+        return new Execution(prepared, reservation);
+    }
 
+    public Answer respond(Execution execution, Consumer<String> preview) {
         // reserve() has committed. Provider latency holds no database locks or connection.
+        var reservation = execution.reservation();
         AiResult result;
         try {
-            result = provider.respond(prepared);
+            result = provider.respond(execution.prepared(), preview);
         } catch (AiUnavailableException failure) {
             Status status = failure.rejected() || failure.usage() != null ? Status.FAILED : Status.UNKNOWN;
             quotas.complete(reservation, status, failure.usage(), failure.providerFinished());
             throw failure;
         }
         quotas.complete(reservation, result.usage() == null ? Status.UNKNOWN : Status.SUCCESS, result.usage(), true);
-        return new Answer(result, quotas.usage(subject, guestIpId));
+        return new Answer(result, quotas.usage(reservation.subject(), reservation.guestIpId()));
     }
 
     public AiUsageResponse usage(DocumentOwner owner, String address) {
@@ -96,4 +103,5 @@ public class AiUsageService {
     }
 
     public record Answer(AiResult result, AiUsageResponse usage) {}
+    public record Execution(PreparedRequest prepared, AiUsageLog reservation) {}
 }

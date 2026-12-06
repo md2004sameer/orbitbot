@@ -61,7 +61,7 @@ class DeepSeekAiServiceTests {
             assertTrue(messages.get(1).path("content").asText().contains("draft"));
             assertTrue(messages.get(1).path("content").asText().contains(structure));
             assertTrue(messages.get(0).path("content").asText().contains("Markdown block syntax"));
-            assertTrue(messages.get(0).path("content").asText().contains("content or structure"));
+            assertTrue(messages.get(0).path("content").asText().contains("set_task_checked"));
             assertEquals("Rewrite professionally", messages.get(messages.size() - 1).path("content").asText());
             long instructionCount = 0;
             for (JsonNode message : messages) {
@@ -69,6 +69,40 @@ class DeepSeekAiServiceTests {
             }
             assertEquals(1, instructionCount);
             assertTrue(messages.get(1).path("content").asText().contains("draft"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void parsesOnlyAllowlistedStructuredOperations() throws Exception {
+        AtomicReference<JsonNode> received = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/chat/completions", exchange -> {
+            received.set(objectMapper.readTree(exchange.getRequestBody()));
+            byte[] body = """
+                    {"choices":[{"message":{"content":"{\\"answer\\":\\"I prepared the edit.\\",\\"operations\\":[{\\"action\\":\\"set_heading\\",\\"target\\":{\\"kind\\":\\"block\\",\\"blockId\\":\\"block-1\\"},\\"attributes\\":{\\"level\\":2},\\"content\\":\\"\\",\\"format\\":\\"markdown\\",\\"summary\\":\\"Create a section heading\\"}]}"}}],
+                     "usage":{"prompt_tokens":12,"completion_tokens":9,"total_tokens":21}}
+                    """.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var response = exchange.getResponseBody()) {
+                response.write(body);
+            }
+        });
+        server.start();
+        try {
+            DeepSeekAiService service = new DeepSeekAiService(
+                    "test-key", "deepseek-chat",
+                    "http://127.0.0.1:" + server.getAddress().getPort(), 10);
+            var request = service.prepare(
+                    "Notes", "draft", "{\"blockId\":\"block-1\"}", "draft", "selected",
+                    "Make this a heading", List.of(), 2048);
+            DeepSeekAiService.AiResult result = service.respond(request);
+            assertEquals(1, result.operations().size());
+            assertEquals("set_heading", result.operations().getFirst().action());
+            assertEquals("block-1", result.operations().getFirst().target().path("blockId").asText());
+            assertEquals(2, result.operations().getFirst().attributes().path("level").asInt());
         } finally {
             server.stop(0);
         }

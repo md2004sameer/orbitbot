@@ -1,4 +1,4 @@
-import { editorCommands, commandAvailable, commandChain, commandIcon } from "./editor-commands.js?v=31";
+import { editorCommands, commandAvailable, commandChain, commandIcon } from "./editor-commands.js?v=32";
 import { positionPopup, visualBounds, workspaceBounds } from "./editor-positioning.js?v=31";
 
 export function createEditorInsertions({ elements, editor, getDocumentId, showToast, closeEditorMenus }) {

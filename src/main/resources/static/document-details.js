@@ -1,5 +1,5 @@
 import { Editor } from './vendor/editor.js?v=34';
-import { createEditorExtensions } from './editor-extensions.js?v=34';
+import { createEditorExtensions } from './editor-extensions.js?v=36';
 
 export function createDocumentDetails({ request, getActiveDocument, syncPendingChanges, onUpdate, showToast }) {
   const history = document.querySelector('#history-dialog');
