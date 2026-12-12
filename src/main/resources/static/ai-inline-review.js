@@ -27,7 +27,7 @@ function control(label, className, handler) {
   return button;
 }
 
-function reviewWidget(change, accept, reject) {
+function reviewWidget(change, accept, reject, renderStructure) {
   const widget = document.createElement("span");
   widget.className = "ai-inline-review";
   widget.setAttribute("role", "group");
@@ -37,6 +37,11 @@ function reviewWidget(change, accept, reject) {
     change.replacement || "Delete text",
   );
   replacement.setAttribute("aria-label", `Proposed edit: ${replacement.textContent}`);
+  if (change.kind === "structure" && change.replacement) {
+    replacement.replaceChildren();
+    replacement.classList.add("ai-structure-preview");
+    renderStructure(replacement, change.replacement);
+  }
   const controls = document.createElement("span");
   controls.className = "ai-inline-controls";
   controls.append(
@@ -56,7 +61,7 @@ function widgetAt(position, key, render) {
   });
 }
 
-export function createAiInlineReview(editor, { accept, reject, undo }) {
+export function createAiInlineReview(editor, { accept, reject, undo, renderStructure }) {
   const empty = { changes: [], progress: null, undo: null, decorations: DecorationSet.empty };
   editor.registerPlugin(new Plugin({
     key: reviewKey,
@@ -78,7 +83,7 @@ export function createAiInlineReview(editor, { accept, reject, undo }) {
         for (const change of changes) {
           const { from, to } = change.range;
           if (from < to) decorations.push(Decoration.inline(from, to, { class: "ai-inline-original" }));
-          decorations.push(widgetAt(to, `ai-change-${change.id}`, () => reviewWidget(change, accept, reject)));
+          decorations.push(widgetAt(to, `ai-change-${change.id}`, () => reviewWidget(change, accept, reject, renderStructure)));
         }
         if (progress !== null) {
           decorations.push(widgetAt(progress, "ai-progress", () =>

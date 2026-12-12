@@ -26,6 +26,8 @@ import com.orbitbot.service.DeepSeekAiService.AiUnavailableException;
 import com.orbitbot.service.DeepSeekAiService.ConversationMessage;
 import com.orbitbot.service.DeepSeekAiService.PreparedRequest;
 
+import tools.jackson.databind.JsonNode;
+
 @Service
 public class AiUsageService {
     private final DeepSeekAiService provider;
@@ -42,16 +44,38 @@ public class AiUsageService {
     }
 
     public Execution reserve(DocumentOwner owner, String address, UUID idempotencyKey, String documentId,
-            String title, String documentText, String documentStructure, String selectedText, String scope, String instruction,
-            List<ConversationMessage> conversation, boolean stream) {
-        var prepared = provider.prepare(title, documentText, documentStructure, selectedText, scope, instruction, conversation,
-                properties.maxOutputTokens(), stream);
+            String title, String documentText, JsonNode savedStructure, List<String> headings,
+            String documentStructure, String selectedText,
+            String scope, String instruction, List<ConversationMessage> conversation, boolean stream,
+            boolean generateTitle) {
+        var prepared = provider.prepare(title, "", documentStructure, selectedText, scope, instruction, conversation,
+                properties.maxOutputTokens(), stream, generateTitle);
+        int inputLimit = properties.maxInputTokens();
+        while (!conversation.isEmpty() && prepared.estimatedInputTokens() > inputLimit - 1000) {
+            conversation = conversation.subList(Math.min(2, conversation.size()), conversation.size());
+            prepared = provider.prepare(title, "", documentStructure, selectedText, scope, instruction, conversation,
+                    properties.maxOutputTokens(), stream, generateTitle);
+        }
+        if (documentStructure != null && prepared.estimatedInputTokens() > inputLimit - 1000) {
+            documentStructure = null;
+            prepared = provider.prepare(title, "", null, selectedText, scope, instruction, conversation,
+                    properties.maxOutputTokens(), stream, generateTitle);
+        }
+        var context = DocumentAiContext.EMPTY;
+        if (!documentText.isBlank() || savedStructure != null) {
+            context = DocumentAiContext.select(savedStructure, documentText, headings, instruction,
+                    inputLimit - prepared.estimatedInputTokens());
+            if (!context.text().isEmpty()) {
+                prepared = provider.prepare(title, context.text(), documentStructure, selectedText, scope, instruction,
+                        conversation, properties.maxOutputTokens(), stream, generateTitle);
+            }
+        }
         Subject subject = subjectFor(owner);
         String guestIpId = owner.guestId() == null ? null : hashAddress(address);
         UUID requestId = idempotencyKey == null ? UUID.randomUUID() : idempotencyKey;
         var reservation = quotas.reserve(subject, guestIpId, requestId, documentId, prepared.model(),
                 prepared.estimatedInputTokens());
-        return new Execution(prepared, reservation);
+        return new Execution(prepared, reservation, context);
     }
 
     public Answer respond(Execution execution, Consumer<String> preview) {
@@ -103,5 +127,5 @@ public class AiUsageService {
     }
 
     public record Answer(AiResult result, AiUsageResponse usage) {}
-    public record Execution(PreparedRequest prepared, AiUsageLog reservation) {}
+    public record Execution(PreparedRequest prepared, AiUsageLog reservation, DocumentAiContext context) {}
 }

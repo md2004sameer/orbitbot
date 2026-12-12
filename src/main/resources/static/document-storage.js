@@ -26,9 +26,10 @@ async function readAiStream(response, onPreview) {
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000, onPreview) {
   const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...options, signal });
     if (onPreview && response.ok && response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
       return { response, streamedResult: await readAiStream(response, onPreview) };
     }
@@ -209,7 +210,9 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
     if (onPreview) headers["X-OrbitBot-Stream"] = "true";
     if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
       if (!csrfToken) {
-        const { response: csrfResponse, body: csrfBody } = await fetchWithTimeout("/api/auth/csrf");
+        const { response: csrfResponse, body: csrfBody } = await fetchWithTimeout("/api/auth/csrf", {
+          signal: requestOptions.signal,
+        });
         if (!csrfResponse.ok) {
           throw new Error("Couldn't prepare a secure request. Please refresh and try again.");
         }

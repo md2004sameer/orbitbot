@@ -62,9 +62,9 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=42" />
+    <link rel="stylesheet" href="/stylesdocs.css?v=44" />
     <script defer src="/vendor/analytics.js?v=1"></script>
-    <script defer src="/workspace-bootstrap.js?v=42"></script>
+    <script defer src="/workspace-bootstrap.js?v=45"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -355,6 +355,10 @@
           <div class="block-drop-indicator" id="block-drop-indicator" aria-hidden="true" hidden></div>
           <p class="visually-hidden" id="block-move-status" role="status" aria-live="polite"></p>
           <p class="visually-hidden" id="ai-edit-status" role="status" aria-live="polite"></p>
+          <div class="ai-inline-request-actions ai-message-actions" id="ai-inline-request-actions" hidden>
+            <button type="button" data-ai-stop hidden>Stop</button>
+            <button type="button" data-ai-retry hidden>Retry</button>
+          </div>
           <p class="visually-hidden" id="block-move-help">Drag the handle to reorder this block, or press Alt+Up and Alt+Down to move it. Press Alt+Enter to add a block or Alt+F10 to reach writing tools.</p>
           <div class="table-controls" id="table-controls" role="group" aria-label="Table controls" hidden>
             <button class="table-control-button table-actions-trigger" id="table-actions-trigger" type="button" aria-label="Table actions" aria-haspopup="menu" aria-expanded="false">⋯</button>
@@ -407,6 +411,22 @@
               </button>
               <span class="ai-assistant-status" id="ai-assistant-status" role="status" aria-live="polite">Ready</span>
             </div>
+            <section class="ai-assistant-selection" id="ai-assistant-selection" aria-label="Selected text context" hidden>
+              <div class="ai-assistant-selection-heading">
+                <span>Replying to selected text</span>
+                <button type="button" id="ai-assistant-clear-selection">Clear</button>
+              </div>
+              <blockquote id="ai-assistant-selection-quote"></blockquote>
+              <div class="ai-assistant-selection-actions" aria-label="Suggested actions for selected text">
+                <button type="button" data-ai-selection-action="Explain the selected text in simple terms.">Explain</button>
+                <button type="button" data-ai-selection-action="Write a thoughtful reply to the selected text.">Generate a reply</button>
+                <button type="button" data-ai-selection-action="Suggest three alternative responses to the selected text.">Alternatives</button>
+              </div>
+            </section>
+            <label class="ai-assistant-context-option" id="ai-assistant-context-option" hidden>
+              <input type="checkbox" id="ai-assistant-include-document" />
+              Include document context
+            </label>
             <p class="ai-assistant-usage" id="ai-assistant-usage" role="status">Loading AI usage…</p>
             <div class="ai-assistant-thread">
               <div class="ai-assistant-welcome" id="ai-assistant-welcome">
@@ -423,6 +443,13 @@
               </div>
               <div class="ai-assistant-messages" id="ai-assistant-messages" aria-live="polite"></div>
               <div class="ai-assistant-proposals" id="ai-assistant-proposals"></div>
+            </div>
+            <div class="ai-request-feedback" id="ai-request-feedback" hidden>
+              <span id="ai-request-error" role="status"></span>
+              <div class="ai-message-actions">
+                <button type="button" data-ai-stop hidden>Stop</button>
+                <button type="button" data-ai-retry hidden>Retry</button>
+              </div>
             </div>
             <form class="ai-assistant-form" id="ai-assistant-form">
               <textarea id="ai-assistant-input" rows="2" maxlength="4000" placeholder="Message OrbitBot AI…" aria-label="Message OrbitBot AI"></textarea>

@@ -6,6 +6,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,6 +45,7 @@ import com.orbitbot.exception.AiQuotaExceededException;
 import com.orbitbot.security.AppUserDetails;
 import com.orbitbot.security.GuestSessionService;
 import com.orbitbot.service.DocumentOwner;
+import com.orbitbot.service.DocumentAiContext;
 import com.orbitbot.service.DocumentExportService;
 import com.orbitbot.service.DocumentService;
 import com.orbitbot.service.DeepSeekAiService;
@@ -202,27 +204,30 @@ public class DocumentController {
         if (request.revision() != null && document.getRevision() != request.revision()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "The document changed. Request a fresh edit.");
         }
-        String documentText = DocumentContentText.toPlainText(document.getContent());
-        if (documentText.length() > 50000) documentText = documentText.substring(0, 50000);
-        String authorizedDocumentText = documentText;
         String scope = request.scope() == null ? "document" : request.scope();
-        if (("selected".equals(scope) || "section".equals(scope))
-                && (request.selectedText() == null || request.selectedText().isBlank())) {
+        boolean scopedSelection = "selected".equals(scope) || "section".equals(scope);
+        boolean selectionOnly = scopedSelection && !request.includeDocumentContext();
+        boolean generateTitle = isUntitled(document.getTitle());
+        if (scopedSelection && (request.selectedText() == null || request.selectedText().isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select text for this edit.");
         }
+        List<String> headings = new ArrayList<>();
+        String documentText = selectionOnly ? "" : DocumentContentText.toPlainText(document.getContent(), headings);
         AiUsageService.Execution execution = aiService.reserve(
                 owner, address, idempotencyKey, id,
-                document.getTitle(),
+                selectionOnly ? null : document.getTitle(),
                 documentText,
-                request.structure(),
+                selectionOnly ? null : objectMapper.valueToTree(document.getContentJson()),
+                headings,
+                selectionOnly ? request.selectedStructure() : request.structure(),
                 request.selectedText(),
                 scope,
                 request.instruction(),
-                request.conversation().stream()
+                (selectionOnly ? List.<AiConversationMessage>of() : request.conversation()).stream()
                         .map(message -> new DeepSeekAiService.ConversationMessage(message.role(), message.content()))
-                        .toList(), stream);
-        String editableText = "document".equals(scope) ? authorizedDocumentText : request.selectedText();
-        return new DocumentAiRequest(execution, id, owner, scope, editableText, document.getRevision());
+                        .toList(), stream, generateTitle);
+        String editableText = "document".equals(scope) ? documentText : request.selectedText();
+        return new DocumentAiRequest(execution, id, owner, scope, editableText, document.getRevision(), generateTitle);
     }
 
     private void streamAi(OutputStream output, HttpServletResponse response, DocumentAiRequest edit) {
@@ -256,11 +261,21 @@ public class DocumentController {
                 .map(change -> new AiEditResponse(change.kind(), change.anchor(), change.replacement(), change.summary()))
                 .toList();
         List<DeepSeekAiService.AiOperation> operations = result.operations();
-        return new AiResponse(result.answer(), changes, operations, edit.revision(), answer.usage());
+        DocumentAiContext context = edit.execution().context();
+        var sources = context.sources().stream()
+                .filter(source -> result.sources().contains(source.id()))
+                .toList();
+        return new AiResponse(result.answer(), edit.generateTitle() ? result.suggestedTitle() : null,
+                changes, operations, edit.revision(), answer.usage(),
+                sources, context.limited());
     }
 
     private record DocumentAiRequest(AiUsageService.Execution execution, String id, DocumentOwner owner,
-            String scope, String editableText, long revision) {}
+            String scope, String editableText, long revision, boolean generateTitle) {}
+
+    private boolean isUntitled(String title) {
+        return title == null || title.isBlank() || title.trim().equalsIgnoreCase("Untitled");
+    }
 
     private final class AiResponseStream {
         private final OutputStream output;
@@ -401,8 +416,10 @@ public class DocumentController {
             @NotBlank @Size(max=4000) String instruction,
             @Size(max=10000) String selectedText,
             @Size(max=24000) String structure,
+            @Size(max=24000) String selectedStructure,
             @Pattern(regexp="selected|section|document|cursor") String scope,
             @NotNull @Min(1) Long revision,
+            boolean includeDocumentContext,
             @Size(max=8) List<@Valid AiConversationMessage> conversation) {
         public List<AiConversationMessage> conversation() {
             return conversation == null ? List.of() : conversation.stream()
@@ -414,8 +431,9 @@ public class DocumentController {
             @Pattern(regexp="user|assistant") String role,
             @NotBlank @Size(max=4000) String content) {}
     public record AiEditResponse(String kind, String anchor, String replacement, String summary) {}
-    public record AiResponse(String answer, List<AiEditResponse> changes,
-            List<DeepSeekAiService.AiOperation> operations, long revision, AiUsageResponse usage) {}
+    public record AiResponse(String answer, String suggestedTitle, List<AiEditResponse> changes,
+            List<DeepSeekAiService.AiOperation> operations, long revision, AiUsageResponse usage,
+            List<DocumentAiContext.Source> sources, boolean limitedContext) {}
     public record AiQuotaError(String code, String message) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
         static VersionSummary from(DocumentVersion version) {

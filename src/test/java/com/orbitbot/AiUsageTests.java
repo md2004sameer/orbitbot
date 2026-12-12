@@ -14,11 +14,13 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +65,7 @@ class AiUsageTests {
             ,"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}
             """;
     private static final AtomicInteger PROVIDER_CALLS = new AtomicInteger();
+    private static final AtomicReference<String> PROVIDER_REQUEST = new AtomicReference<>();
     private static volatile Reply reply;
     private static final HttpServer PROVIDER = startProvider();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -91,6 +94,7 @@ class AiUsageTests {
         jdbc.update("DELETE FROM " + SCHEMA + ".ai_usage_logs");
         jdbc.update("DELETE FROM " + SCHEMA + ".ai_daily_usage");
         PROVIDER_CALLS.set(0);
+        PROVIDER_REQUEST.set(null);
         reply = new Reply(200, SUCCESS, null, null);
     }
 
@@ -279,9 +283,73 @@ class AiUsageTests {
 
     @Test
     void rejectsOversizedInputBeforeCallingProvider() throws Exception {
-        ask(createDocument("प".repeat(6_000)), FIRST_IP, UUID.randomUUID())
+        String selection = "प".repeat(6_000);
+        TestDocument note = createDocument(selection);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(JSON.createObjectNode()
+                                .put("instruction", "Help me.").put("revision", 1)
+                                .put("scope", "selected").put("selectedText", selection).toString()))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INPUT_TOO_LARGE"));
         assertThat(PROVIDER_CALLS.get()).isZero();
+    }
+
+    @Test
+    void selectionUsesOnlyItsExcerptUnlessDocumentContextIsEnabled() throws Exception {
+        TestDocument note = createDocument("Selected excerpt\nUnrelated private paragraph");
+        var payload = JSON.createObjectNode().put("instruction", "Explain this.").put("revision", 1)
+                .put("scope", "selected").put("selectedText", "Selected excerpt")
+                .put("structure", "Unrelated private structure");
+        payload.putArray("conversation").addObject().put("role", "user")
+                .put("content", "Unrelated previous message");
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(payload.toString()))
+                .andExpect(status().isOk());
+        assertThat(PROVIDER_REQUEST.get()).contains("Selected excerpt").doesNotContain("Unrelated");
+
+        payload.put("includeDocumentContext", true);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(payload.toString()))
+                .andExpect(status().isOk());
+        assertThat(PROVIDER_REQUEST.get()).contains("Unrelated private paragraph",
+                "Unrelated private structure", "Unrelated previous message");
+    }
+
+    @Test
+    void longDocumentsSendRelevantSectionsAndReturnKnownCitations() throws Exception {
+        String filler = "Unrelated notes. ".repeat(4000);
+        var input = JSON.createObjectNode().put("title", "Project log")
+                .put("content", "<h2>Introduction</h2><p>" + filler
+                        + "</p><h2>Launch budget</h2><p>The allocation is 75 credits.</p>");
+        var blocks = input.putObject("contentJson").put("type", "doc").putArray("content");
+        for (var section : List.of(List.of("Introduction", "intro", filler),
+                List.of("Launch budget", "budget", "The allocation is 75 credits."))) {
+            var heading = blocks.addObject().put("type", "heading");
+            heading.putObject("attrs").put("blockId", section.get(1)).put("level", 2);
+            heading.putArray("content").addObject().put("type", "text").put("text", section.get(0));
+            blocks.addObject().put("type", "paragraph").putArray("content").addObject()
+                    .put("type", "text").put("text", section.get(2));
+        }
+        var session = new MockHttpSession();
+        var created = mvc.perform(post("/api/documents").session(session).with(csrf())
+                        .contentType("application/json").content(input.toString()))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        String id = JSON.readTree(created.getContentAsString()).path("id").stringValue();
+        var upstream = JSON.readTree(SUCCESS).deepCopy();
+        var message = (tools.jackson.databind.node.ObjectNode) upstream.at("/choices/0/message");
+        message.put("content", """
+                {"answer":"The allocation is 75 credits.","operations":[],"sources":["S2","S99"]}
+                """);
+        reply = new Reply(200, upstream.toString(), null, null);
+
+        mvc.perform(post("/api/documents/{id}/ai", id).session(session).with(csrf())
+                        .contentType("application/json").content("""
+                                {"instruction":"What is the launch budget?","scope":"document","revision":1}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.limitedContext").value(true))
+                .andExpect(jsonPath("$.sources.length()").value(1))
+                .andExpect(jsonPath("$.sources[0].blockId").value("budget"));
+        assertThat(PROVIDER_REQUEST.get()).contains("[S2] Launch budget", "The allocation is 75 credits.")
+                .doesNotContain(filler);
     }
 
     @Test
@@ -369,7 +437,7 @@ class AiUsageTests {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/chat/completions", exchange -> {
                 try (exchange) {
-                    exchange.getRequestBody().readAllBytes();
+                    PROVIDER_REQUEST.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                     PROVIDER_CALLS.incrementAndGet();
                     Reply response = reply;
                     if (response.entered() != null) response.entered().countDown();

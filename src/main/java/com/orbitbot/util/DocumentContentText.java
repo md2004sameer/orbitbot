@@ -21,6 +21,10 @@ public final class DocumentContentText {
     }
 
     public static String toPlainText(String content) {
+        return toPlainText(content, null);
+    }
+
+    public static String toPlainText(String content, List<String> headings) {
         if (content == null || !RICH_TEXT_TAG.matcher(content).find()) {
             return content == null ? "" : content;
         }
@@ -31,9 +35,12 @@ public final class DocumentContentText {
         boolean[] cellHasBlockText = { false };
         boolean[] firstTableCell = { true };
         HTMLEditorKit.ParserCallback callback = new HTMLEditorKit.ParserCallback() {
+            private StringBuilder heading;
+
             @Override
             public void handleText(char[] data, int position) {
                 text.append(data);
+                if (heading != null) heading.append(data);
                 if (inTableCell[0] && data.length > 0) {
                     cellHasBlockText[0] = true;
                 }
@@ -41,6 +48,7 @@ public final class DocumentContentText {
 
             @Override
             public void handleStartTag(HTML.Tag tag, MutableAttributeSet attributes, int position) {
+                if (headings != null && isHeading(tag)) heading = new StringBuilder();
                 if (tag == HTML.Tag.TABLE) {
                     appendLineBreak();
                 } else if (tag == HTML.Tag.TR) {
@@ -68,6 +76,10 @@ public final class DocumentContentText {
 
             @Override
             public void handleEndTag(HTML.Tag tag, int position) {
+                if (heading != null && isHeading(tag)) {
+                    if (!heading.toString().isBlank()) headings.add(heading.toString().strip());
+                    heading = null;
+                }
                 if (tag == HTML.Tag.TABLE || tag == HTML.Tag.TR) {
                     trimTrailingLineBreaks();
                     appendLineBreak();
@@ -110,6 +122,10 @@ public final class DocumentContentText {
             private boolean isCellBlockTag(HTML.Tag tag) {
                 return tag == HTML.Tag.P || tag == HTML.Tag.H1 || tag == HTML.Tag.H2 || tag == HTML.Tag.H3
                         || tag == HTML.Tag.BLOCKQUOTE || tag == HTML.Tag.PRE || tag == HTML.Tag.DIV;
+            }
+
+            private boolean isHeading(HTML.Tag tag) {
+                return tag == HTML.Tag.H1 || tag == HTML.Tag.H2 || tag == HTML.Tag.H3;
             }
 
             private void appendLineBreak() {

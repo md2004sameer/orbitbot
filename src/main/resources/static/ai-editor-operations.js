@@ -103,13 +103,14 @@ function verifyTarget(doc, operation, documentTitle) {
     ? ["selection", "cursor", "document_end", "before_block", "after_block"]
     : textActions.has(action) ? ["selection", "block"] : ["block"];
   if (!allowedKinds.includes(target.kind)) throw new Error("The editor operation has an invalid target.");
-  if (["selection", "cursor", "document_end"].includes(target.kind)) {
+  if (target.kind === "document_end") {
+    if (requestScope !== "document") throw new Error("The insertion is outside your selection.");
+    return;
+  }
+  if (["selection", "cursor"].includes(target.kind)) {
     if (!requestDoc.eq(doc)) throw new Error("The document changed. Request a fresh edit.");
     if (target.kind === "cursor" && requestSelection?.from !== requestSelection?.to) {
       throw new Error("This edit requires a cursor without a text selection.");
-    }
-    if (target.kind === "document_end" && requestScope !== "document") {
-      throw new Error("The insertion is outside your selection.");
     }
     return;
   }
@@ -463,17 +464,42 @@ function applyOperation(transaction, operation, context, chain, editor) {
   throw new Error("The AI requested an unsupported editor operation.");
 }
 
-export function applyAiOperations(editor, operations, context) {
-  if (!operations.length) return null;
+function prepareAiOperations(editor, operations, context, afterOperation) {
   const beforeDoc = editor.state.doc;
   const titleBefore = context.getDocumentTitle?.() ?? null;
   for (const operation of operations) verifyTarget(beforeDoc, operation, titleBefore);
   const batch = editor.chain().command(({ tr, chain }) => {
     closeHistory(tr);
-    for (const operation of operations) applyOperation(tr, operation, context, chain, editor);
+    for (const operation of operations) {
+      const before = tr.doc;
+      applyOperation(tr, operation, context, chain, editor);
+      afterOperation?.(operation, before, tr.doc);
+    }
     tr.doc.check();
     return true;
   });
+  return { batch, beforeDoc, titleBefore };
+}
+
+export function previewAiOperations(editor, operations, context) {
+  const previews = new Map();
+  prepareAiOperations(editor, operations, context, (operation, before, after) => {
+    const from = before.content.findDiffStart(after.content);
+    if (from === null) return;
+    const to = before.content.findDiffEnd(after.content).b;
+    if (to <= from) return;
+    const nodes = [];
+    after.forEach((node, position) => {
+      if (position < to && position + node.nodeSize > from) nodes.push(node);
+    });
+    if (nodes.length) previews.set(operation.id, nodes);
+  });
+  return previews;
+}
+
+export function applyAiOperations(editor, operations, context) {
+  if (!operations.length) return null;
+  const { batch, beforeDoc, titleBefore } = prepareAiOperations(editor, operations, context);
   if (context.titleChange !== undefined) context.setDocumentTitle(context.titleChange);
   batch.run();
   editor.view.dispatch(closeHistory(editor.state.tr));

@@ -3,7 +3,7 @@ import { createAccountController } from "./account-controller.js?v=37";
 import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
 import { createDocumentController } from "./document-controller.js?v=31";
-import { createDocumentStorage } from "./document-storage.js?v=27";
+import { createDocumentStorage } from "./document-storage.js?v=28";
 import { createDocumentUi } from "./document-ui.js?v=40";
 import { initializeEditorUi } from "./editor-ui.js?v=38";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
@@ -14,7 +14,7 @@ import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=35";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=32";
-import { createAiAssistant } from "./ai-assistant.js?v=39";
+import { createAiAssistant } from "./ai-assistant.js?v=43";
 
 const elements = {
   list: document.querySelector("#document-list"),
@@ -86,6 +86,9 @@ const elements = {
   aiAssistantProposals: document.querySelector("#ai-assistant-proposals"),
   aiAssistantInput: document.querySelector("#ai-assistant-input"),
   aiAssistantContext: document.querySelector("#ai-assistant-context"),
+  aiAssistantSelection: document.querySelector("#ai-assistant-selection"),
+  aiAssistantSelectionQuote: document.querySelector("#ai-assistant-selection-quote"),
+  aiAssistantClearSelection: document.querySelector("#ai-assistant-clear-selection"),
   aiAssistantButton: document.querySelector("#ai-assistant-button"),
   aiAssistantClose: document.querySelector("#ai-assistant-close"),
   aiAssistantForm: document.querySelector("#ai-assistant-form"),

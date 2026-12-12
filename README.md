@@ -93,6 +93,8 @@ The default application budget is USD 1.00 per UTC day. Change it with `AI_QUOTA
 
 The editor sends a bounded Tiptap document snapshot with stable block IDs, the selection or cursor, the saved revision, and writing preferences. The assistant streams its answer and presents proposed operations for review when generation finishes. Accepting an operation batch applies it as one undoable edit. The AI endpoint also supports a regular JSON response for clients that omit `X-OrbitBot-Stream: true`.
 
+Selection requests use the excerpt by default. **Include document context** adds the document and recent conversation to that request. The assistant prioritizes relevant sections when the document exceeds the input budget and links to cited headings when available. Replies can be copied or inserted below the selection as an undoable edit. **Stop** closes the browser request, and **Retry** resubmits the same prompt. A provider request that already started can still count toward usage.
+
 ## Checks and editor bundle
 
 Run backend checks and build the release with `./gradlew test bootJar`. Run restart and persistence checks with `npm run test:persistence` afterward.
