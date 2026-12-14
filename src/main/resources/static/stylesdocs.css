@@ -1,4 +1,6 @@
 @import url("./styles-base.css?v=35");
-@import url("./styles-editor.css?v=44");
+@import url("./styles-editor.css?v=45");
 @import url("./styles-overlays.css?v=36");
 @import url("./styles-responsive.css?v=37");
+@import url("./styles-assistant.css?v=1");
+@import url("./styles-workspace.css?v=60");

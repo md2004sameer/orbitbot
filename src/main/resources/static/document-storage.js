@@ -79,6 +79,7 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
       window.localStorage.setItem(
         `${localDraftPrefix()}${document.id}`,
         JSON.stringify({
+          kind: document.kind,
           title: document.title,
           content: document.content,
           contentJson: document.contentJson || null,
@@ -155,6 +156,7 @@ export function createDocumentStorage({ getCurrentUser, showToast }) {
         return draft
           ? [{
             id,
+            kind: draft.kind,
             title: draft.title,
             content: draft.content,
             contentJson: draft.contentJson || null,

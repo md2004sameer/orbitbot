@@ -91,6 +91,28 @@ function insertPosition(doc, target, requestSelection) {
   throw new Error("The AI edit target is not supported.");
 }
 
+export function aiOperationTargetChanged(doc, operation, documentTitle) {
+  const { action, target, requestDoc, requestTitle } = operation;
+  if (action === "set_document_title") return documentTitle !== requestTitle;
+  if (target.kind === "document_end") return false;
+  if (target.kind === "selection" || target.kind === "cursor") return !operation.request.mappedRange;
+  const affected = [target.blockId];
+  if (action === "move_block") affected.push(target.beforeBlockId);
+  try {
+    return affected.some((id) => !findBlock(requestDoc, id).node.eq(findBlock(doc, id).node));
+  } catch {
+    return true;
+  }
+}
+
+function mappedTargetRange(operation) {
+  const range = operation.request.mappedRange;
+  if (range && operation.target.kind === "cursor") {
+    return { from: range.to, to: range.to };
+  }
+  return range;
+}
+
 function verifyTarget(doc, operation, documentTitle) {
   const { action, target, requestDoc, requestSelection, requestScope, requestTitle } = operation;
   if (action === "set_document_title") {
@@ -108,10 +130,8 @@ function verifyTarget(doc, operation, documentTitle) {
     return;
   }
   if (["selection", "cursor"].includes(target.kind)) {
-    if (!requestDoc.eq(doc)) throw new Error("The document changed. Request a fresh edit.");
-    if (target.kind === "cursor" && requestSelection?.from !== requestSelection?.to) {
-      throw new Error("This edit requires a cursor without a text selection.");
-    }
+    const range = mappedTargetRange(operation);
+    if (!range) throw new Error("The target passage changed. Regenerate the edit.");
     return;
   }
   const affected = [target.blockId];
@@ -307,7 +327,7 @@ function applyMarkOperation(transaction, operation, requestSelection) {
 
 function applyOperation(transaction, operation, context, chain, editor) {
   const { parseMarkdown, replaceText } = context;
-  const originalSelection = operation.requestSelection ?? context.requestSelection;
+  const originalSelection = mappedTargetRange(operation);
   const requestSelection = originalSelection && {
     from: transaction.mapping.map(originalSelection.from, originalSelection.from === originalSelection.to ? 1 : -1),
     to: transaction.mapping.map(originalSelection.to, 1),
@@ -319,7 +339,15 @@ function applyOperation(transaction, operation, context, chain, editor) {
       ? operationRange(transaction.doc, operation, requestSelection)
       : insertPosition(transaction.doc, target, requestSelection);
     const anchor = transaction.doc.textBetween(range.from, range.to, "\n", () => "\ufffc");
-    replaceText(transaction, { range, anchor, replacement: operation.content, format: operation.format });
+    const continuation = operation.request.target.intent === "continue";
+    const beforeInsertion = transaction.steps.length;
+    const position = replaceText(transaction, {
+      range, anchor, replacement: operation.content, format: operation.format,
+      continuation,
+    });
+    if (continuation) {
+      context.continuationPosition = position ?? transaction.mapping.slice(beforeInsertion).map(range.to, 1);
+    }
     return;
   }
   if (operation.action === "set_mark") {
@@ -508,5 +536,6 @@ export function applyAiOperations(editor, operations, context) {
     afterDoc: editor.state.doc,
     titleBefore,
     titleAfter: context.titleChange || null,
+    continuationPosition: context.continuationPosition,
   };
 }

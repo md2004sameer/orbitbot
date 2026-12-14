@@ -2,13 +2,13 @@ import { Decoration, DecorationSet, Plugin, PluginKey } from "./vendor/editor.js
 
 const reviewKey = new PluginKey("aiInlineReview");
 
-function mapChange(change, transaction) {
-  const { from, to } = change.range;
+export function mapAiRange({ from, to }, transaction) {
   const start = transaction.mapping.mapResult(from, 1);
   const end = transaction.mapping.mapResult(to, from === to ? 1 : -1);
   if (start.deleted || end.deleted || end.pos < start.pos) return null;
+  if (from === to && !transaction.before.resolve(from).parent.eq(transaction.doc.resolve(start.pos).parent)) return null;
   if (!transaction.before.slice(from, to).eq(transaction.doc.slice(start.pos, end.pos))) return null;
-  return { ...change, range: { from: start.pos, to: end.pos } };
+  return { from: start.pos, to: end.pos };
 }
 
 function textElement(className, text) {
@@ -37,7 +37,18 @@ function reviewWidget(change, accept, reject, renderStructure) {
     change.replacement || "Delete text",
   );
   replacement.setAttribute("aria-label", `Proposed edit: ${replacement.textContent}`);
-  if (change.kind === "structure" && change.replacement) {
+  if (change.words) {
+    replacement.replaceChildren();
+    replacement.classList.add("ai-difference");
+    for (const { type, value } of change.words) {
+      if (type === "same") replacement.append(value);
+      if (type === "ins") {
+        const addition = document.createElement("ins");
+        addition.textContent = value;
+        replacement.append(addition);
+      }
+    }
+  } else if (change.kind === "structure" && change.replacement) {
     replacement.replaceChildren();
     replacement.classList.add("ai-structure-preview");
     renderStructure(replacement, change.replacement);
@@ -62,27 +73,47 @@ function widgetAt(position, key, render) {
 }
 
 export function createAiInlineReview(editor, { accept, reject, undo, renderStructure }) {
-  const empty = { changes: [], progress: null, undo: null, decorations: DecorationSet.empty };
+  const empty = { changes: [], progress: null, undo: null, source: null, decorations: DecorationSet.empty };
   editor.registerPlugin(new Plugin({
     key: reviewKey,
     state: {
       init: () => empty,
       apply(transaction, state) {
         const update = transaction.getMeta(reviewKey);
-        if (!update && !transaction.docChanged) return state;
-        let { changes, progress, undo: undoNotice } = state;
+        if (!update && !transaction.docChanged && !(state.source && transaction.selectionSet)) return state;
+        let { changes, progress, undo: undoNotice, source } = state;
         if (transaction.docChanged) {
-          if (changes.length) changes = changes.map((change) => mapChange(change, transaction)).filter(Boolean);
+          if (changes.length) {
+            changes = changes.flatMap((change) => {
+              const range = mapAiRange(change.range, transaction);
+              return range ? [{ ...change, range }] : [];
+            });
+          }
           progress = null;
           undoNotice = null;
         }
+        if (transaction.docChanged || transaction.selectionSet) source = null;
         if (update?.resolved) changes = changes.filter((change) => !update.resolved.has(change.id));
-        ({ changes, progress, undo: undoNotice } = { changes, progress, undo: undoNotice, ...update });
+        ({ changes, progress, undo: undoNotice, source } = { changes, progress, undo: undoNotice, source, ...update });
 
         const decorations = [];
+        if (source) decorations.push(Decoration.node(source.from, source.to, { class: "ai-cited-block" }));
         for (const change of changes) {
           const { from, to } = change.range;
-          if (from < to) decorations.push(Decoration.inline(from, to, { class: "ai-inline-original" }));
+          if (change.commentOnly) {
+            decorations.push(Decoration.inline(from, to, { class: "ai-pinned", title: change.summary }));
+            continue;
+          }
+          if (change.words) {
+            let pos = from;
+            for (const { type, value } of change.words) {
+              if (type === "ins") continue;
+              if (type === "del") decorations.push(Decoration.inline(pos, pos + value.length, { class: "ai-inline-original" }));
+              pos += value.length;
+            }
+          } else if (from < to) {
+            decorations.push(Decoration.inline(from, to, { class: "ai-inline-original" }));
+          }
           decorations.push(widgetAt(to, `ai-change-${change.id}`, () => reviewWidget(change, accept, reject, renderStructure)));
         }
         if (progress !== null) {
@@ -96,7 +127,7 @@ export function createAiInlineReview(editor, { accept, reject, undo, renderStruc
             return widget;
           }));
         }
-        return { changes, progress, undo: undoNotice, decorations: DecorationSet.create(transaction.doc, decorations) };
+        return { changes, progress, undo: undoNotice, source, decorations: DecorationSet.create(transaction.doc, decorations) };
       },
     },
     props: {
@@ -106,6 +137,7 @@ export function createAiInlineReview(editor, { accept, reject, undo, renderStruc
 
   return {
     current: () => reviewKey.getState(editor.state),
+    resolved: (transaction) => transaction.getMeta(reviewKey)?.resolved,
     update(transaction, values) {
       return transaction.setMeta(reviewKey, values);
     },

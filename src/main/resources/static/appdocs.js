@@ -1,20 +1,23 @@
+import { createWorkspaceAi } from "./workspace-ai.js?v=60";
+import { createProductivity } from "./workspace-productivity.js?v=60";
+import { createOrganization } from "./workspace-organization.js?v=60";
 import { createPreferencesController } from "./preferences-controller.js?v=25";
-import { createAccountController } from "./account-controller.js?v=37";
+import { createAccountController } from "./account-controller.js?v=60";
 import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
-import { createDocumentController } from "./document-controller.js?v=31";
-import { createDocumentStorage } from "./document-storage.js?v=28";
-import { createDocumentUi } from "./document-ui.js?v=40";
-import { initializeEditorUi } from "./editor-ui.js?v=38";
+import { createDocumentController } from "./document-controller.js?v=60";
+import { createDocumentStorage } from "./document-storage.js?v=60";
+import { createDocumentUi } from "./document-ui.js?v=60";
+import { initializeEditorUi } from "./editor-ui.js?v=60";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
 import { createThemeController } from "./theme-controller.js?v=25";
 import { createTrashController } from "./trash-controller.js?v=25";
-import { createWorkspaceHome } from "./workspace-home.js?v=28";
+import { createWorkspaceHome } from "./workspace-home.js?v=60";
 import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=35";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=32";
-import { createAiAssistant } from "./ai-assistant.js?v=43";
+import { createAiAssistant } from "./ai-assistant.js?v=55";
 
 const elements = {
   list: document.querySelector("#document-list"),
@@ -134,6 +137,9 @@ let activeDocumentId = null;
 let toastTimer = null;
 let editorUi = null;
 let workspaceHome = null;
+let organization;
+let productivity;
+let workspaceAi;
 let workspaceNavigation = null;
 let preferencesController = null;
 let currentUser = {
@@ -179,7 +185,12 @@ const documentUi = createDocumentUi({
   getActiveDocumentId: () => activeDocumentId,
   getEditorUi: () => editorUi,
   getWorkspaceId: () => currentUser.workspaceId,
-  onDocumentsChanged: () => workspaceHome?.render(),
+  onDocumentsChanged: () => {
+    workspaceHome?.render();
+    organization?.render();
+    productivity?.render();
+    workspaceAi?.render();
+  },
   onGoHome: () => void documentController.showHome(),
   onPreferenceChange: (patch) => preferencesController?.update(patch),
   onEditorStateChange: (documentReplaced) => {
@@ -207,6 +218,7 @@ const documentUi = createDocumentUi({
 });
 
 documentController = createDocumentController({
+  getWorkspaceId: () => currentUser.workspaceId,
   elements,
   getDocuments: () => documents,
   setDocuments: (nextDocuments) => {
@@ -272,11 +284,20 @@ const accountController = createAccountController({
 });
 
 workspaceHome = createWorkspaceHome({
+  controller: documentController,
+  getUser: () => currentUser,
+  getActiveId: () => activeDocumentId,
   getDocuments: () => documents,
   contentToPlainText,
   onOpenDocument: (id) => void documentController.openDocument(id),
   onToggleFavorite: (id) => void documentController.toggleFavorite(id),
 });
+const workspaceTools = {
+  getDocuments: () => documents, getActiveId: () => activeDocumentId,
+  getWorkspaceId: () => currentUser.workspaceId, getEditor: () => editorUi.editor,
+  controller: documentController, request: documentStorage.request, textFor: workspaceHome.textFor, showToast,
+};
+organization = createOrganization(workspaceTools);
 for (const button of [document.querySelector("#workspace-home"), elements.workspaceBack]) {
   button.addEventListener("click", () => {
     void documentController.showHome();
@@ -338,7 +359,8 @@ elements.documentActions.querySelectorAll("[data-export-format]").forEach((butto
 });
 elements.whatsappButton.addEventListener("click", () => void documentController.shareWithWhatsApp());
 elements.searchToggle.addEventListener("click", () => {
-  sidebarController.focusSearch();
+  if (window.matchMedia("(max-width: 760px)").matches) sidebarController.focusSearch();
+  else workspaceHome.search();
 });
 elements.widePageToggle.addEventListener("click", () => {
   const isWide = elements.appShell.classList.toggle("wide-page");
@@ -485,11 +507,15 @@ editorUi = initializeEditorUi({
   showToast,
   getDocumentId: () => activeDocumentId,
 });
+productivity = createProductivity(workspaceTools);
+workspaceAi = createWorkspaceAi(workspaceTools);
 aiAssistantController = createAiAssistant({
+  getDocuments: () => documents,
   elements,
   editor: editorUi.editor,
   documentStorage,
   getActiveDocument: () => documents.find((document) => document.id === activeDocumentId),
+  getWorkspaceId: () => currentUser.workspaceId,
   prepareAiRequest: () => documentController.flushSave(),
   getDocumentTitle: () => elements.title.value,
   setDocumentTitle: (title) => {
@@ -550,11 +576,8 @@ document.addEventListener("keydown", (event) => {
     && !elements.accountDialog.contains(event.target)
   ) {
     event.preventDefault();
-    if (elements.appShell.classList.contains("focus-mode")) {
-      elements.focusToggle.click();
-    }
-    sidebarController.focusSearch();
-    elements.search.select();
+    sidebarController.closeMobileSidebar(false);
+    workspaceHome.search();
   } else if (event.altKey && event.shiftKey && key === "f") {
     event.preventDefault();
     elements.focusToggle.click();

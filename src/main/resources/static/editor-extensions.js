@@ -256,7 +256,23 @@ export function createEditorExtensions() {
     Highlight.configure({ multicolor: true }),
     Placeholder.configure({ placeholder: "Start writing, or type / for commands" }),
     TaskList,
-    TaskItem.configure({ nested: true }),
+    TaskItem.extend({
+      addAttributes() {
+        return {
+          ...this.parent?.(),
+          dueDate: {
+            default: null,
+            parseHTML: el => el.getAttribute("data-due"),
+            renderHTML: attrs => attrs.dueDate ? { "data-due": attrs.dueDate } : {},
+          },
+          priority: {
+            default: null,
+            parseHTML: el => el.getAttribute("data-priority"),
+            renderHTML: attrs => attrs.priority ? { "data-priority": attrs.priority } : {},
+          },
+        };
+      },
+    }).configure({ nested: true }),
     Callout,
     PersistedDetails.configure({ persist: true }),
     DetailsSummary.configure({ HTMLAttributes: { "aria-label": "Dropdown summary" } }),

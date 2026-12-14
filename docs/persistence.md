@@ -10,7 +10,7 @@ The implementation extends the existing identifiers and APIs. Existing HTML rema
 
 ## Release behavior
 
-Flyway applies three vendor-specific migrations; Hibernate only validates. Adoption supports the original schema without organization columns and PostgreSQL OID-backed bodies. Pre-Flyway databases need a backup and an explicit baseline at version 0 before their first upgraded start. See [production deployment](production.md).
+Flyway applies vendor-specific migrations and Hibernate validates the resulting schema. V4 adds AI usage tracking. V5 adds the document kind, defaulting all existing pages to notes. Projects and folders use the same ownership and hierarchy constraints as notes. Adoption supports the original schema without organization columns and PostgreSQL OID-backed bodies. Pre-Flyway databases need a backup and an explicit baseline at version 0 before their first upgraded start. See [production deployment](production.md).
 
 JDBC HTTP sessions persist both guest identity and authenticated security context. Password hashes are transient and are not serialized into sessions. Disabled accounts invalidate their active session on API access. Server cookies last 14 days; browser draft recovery copies expire after 30 days.
 

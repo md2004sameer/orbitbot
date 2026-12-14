@@ -1,5 +1,5 @@
 import { AllSelection, Editor, EditorState, TextSelection, closeHistory, createDocument } from "./vendor/editor.js?v=34";
-import { createEditorExtensions } from "./editor-extensions.js?v=36";
+import { createEditorExtensions } from "./editor-extensions.js?v=60";
 import { slashCommands, commandIcon } from "./editor-commands.js?v=33";
 import { createEditorInsertions } from "./editor-insertions.js?v=33";
 import { positionPopup, workspaceBounds, observeEditorLayout } from "./editor-positioning.js?v=32";

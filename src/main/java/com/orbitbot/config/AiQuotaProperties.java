@@ -35,6 +35,10 @@ public record AiQuotaProperties(
             @Positive int concurrentRequests) {
     }
 
+    public int outputLimit(boolean autocomplete) {
+        return autocomplete ? Math.min(96, maxOutputTokens) : maxOutputTokens;
+    }
+
     public BigDecimal estimatedCost(long inputTokens, long outputTokens) {
         return inputUsdPerMillion.multiply(BigDecimal.valueOf(inputTokens))
                 .add(outputUsdPerMillion.multiply(BigDecimal.valueOf(outputTokens)))

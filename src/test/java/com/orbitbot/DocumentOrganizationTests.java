@@ -32,6 +32,23 @@ class DocumentOrganizationTests {
     private MockMvc mockMvc;
 
     @Test
+    void foldersAreCreatedWithinTheOwnedTreeOnly() throws Exception {
+        MockHttpSession session = createGuestSession();
+        String parent = createDocument(session, "Parent");
+        String body = """
+                {"kind":"folder","title":"References","parentId":"%s"}
+                """.formatted(parent);
+        mockMvc.perform(post("/api/documents").session(createGuestSession()).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/documents").session(session).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kind").value("folder"))
+                .andExpect(jsonPath("$.parentId").value(parent));
+    }
+
+    @Test
     void organizationPersistsAndDeletingParentPromotesItsChildren() throws Exception {
         MockHttpSession session = createGuestSession();
         String parentId = createDocument(session, "Parent");

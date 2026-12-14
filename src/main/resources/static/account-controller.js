@@ -14,8 +14,8 @@ export function createAccountController({
   let submitting = false;
 
   function beginWorkspaceLoad() {
-    documentController.clearWorkspaceState();
     elements.workspaceLoading.hidden = false;
+    documentController.clearWorkspaceState();
     document.querySelectorAll("[data-workspace-control]").forEach((control) => { control.disabled = true; });
     elements.workspaceError.hidden = true;
     elements.editor.hidden = true;

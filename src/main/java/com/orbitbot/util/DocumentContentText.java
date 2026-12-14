@@ -25,6 +25,14 @@ public final class DocumentContentText {
     }
 
     public static String toPlainText(String content, List<String> headings) {
+        return extract(content, headings, false);
+    }
+
+    public static String forWorkspaceReview(String content, List<String> headings) {
+        return extract(content, headings, true);
+    }
+
+    private static String extract(String content, List<String> headings, boolean includeTasks) {
         if (content == null || !RICH_TEXT_TAG.matcher(content).find()) {
             return content == null ? "" : content;
         }
@@ -36,9 +44,14 @@ public final class DocumentContentText {
         boolean[] firstTableCell = { true };
         HTMLEditorKit.ParserCallback callback = new HTMLEditorKit.ParserCallback() {
             private StringBuilder heading;
+            private String taskLabel;
 
             @Override
             public void handleText(char[] data, int position) {
+                if (taskLabel != null) {
+                    text.append(taskLabel);
+                    taskLabel = null;
+                }
                 text.append(data);
                 if (heading != null) heading.append(data);
                 if (inTableCell[0] && data.length > 0) {
@@ -48,6 +61,14 @@ public final class DocumentContentText {
 
             @Override
             public void handleStartTag(HTML.Tag tag, MutableAttributeSet attributes, int position) {
+                if (includeTasks && tag == HTML.Tag.LI && "taskItem".equals(attributes.getAttribute("data-type"))) {
+                    boolean done = "true".equals(attributes.getAttribute("data-checked"));
+                    String due = String.valueOf(attributes.getAttribute("data-due"));
+                    String priority = String.valueOf(attributes.getAttribute("data-priority"));
+                    taskLabel = (done ? "[Completed" : "[Open task")
+                            + (due.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") ? ", due " + due : "")
+                            + (priority.matches("High|Medium|Low") ? ", priority " + priority : "") + "] ";
+                }
                 if (headings != null && isHeading(tag)) heading = new StringBuilder();
                 if (tag == HTML.Tag.TABLE) {
                     appendLineBreak();
@@ -76,6 +97,7 @@ public final class DocumentContentText {
 
             @Override
             public void handleEndTag(HTML.Tag tag, int position) {
+                if (tag == HTML.Tag.LI) taskLabel = null;
                 if (heading != null && isHeading(tag)) {
                     if (!heading.toString().isBlank()) headings.add(heading.toString().strip());
                     heading = null;

@@ -41,7 +41,7 @@ async function note(page, content = '<p>Start here.</p>', title = 'Writing room'
   await open(page);
   const entry = await mutate(page, 'POST', '/api/documents', { title, content });
   await page.reload();
-  await page.locator('#home-recent .home-document-open').filter({ hasText: title }).click();
+  await page.locator(`#home-recent [data-document-id="${entry.id}"] .home-document-open`).click();
   await expect(page.locator('#editor-dock')).toBeVisible();
   return entry;
 }
@@ -373,14 +373,13 @@ test('AI Assistant opens from the writing dock and supports selected text', asyn
   await page.keyboard.press('Escape');
   await expect(page.locator('#ai-assistant-panel')).toBeHidden();
 
-  const editor = page.locator('#content-input');
-  await editor.locator('p').click();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Shift+End');
+  const editor = page.getByRole('textbox', { name: 'Document body', exact: true });
+  await editor.press('ControlOrMeta+a');
   await expect(page.locator('#formatting-toolbar')).toBeVisible();
   await page.locator('[data-ai-ask]').click();
   await expect(page.locator('#ai-assistant-panel')).toBeVisible();
   await expect(page.locator('#ai-assistant-context')).toContainText('selected text');
+  await expect(page.locator('#ai-assistant-selection-quote')).toHaveText('Improve this sentence.');
 });
 
 test('AI Assistant quotes selected text and supports using the reply', async ({ page, context }) => {
@@ -428,12 +427,22 @@ test('AI Assistant quotes selected text and supports using the reply', async ({ 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(editor.locator('p')).toHaveText(['Quoted line for focused help.', 'Private second paragraph.']);
 
-  await page.getByLabel('Include document context').check();
+  await page.getByRole('combobox', { name: 'Context', exact: true }).selectOption('document');
   await selection.getByRole('button', { name: 'Generate a reply' }).click();
   await page.locator('#ai-assistant-input').press('Enter');
   await expect.poll(() => requestBody.includeDocumentContext).toBe(true);
   expect(requestBody.structure).toContain('Private second paragraph');
+  expect(requestBody.conversation).toEqual([]);
   await expect(page.locator('.ai-message-assistant')).toHaveCount(2);
+
+  await page.getByRole('combobox', { name: 'Context', exact: true }).selectOption('selected');
+  await page.getByLabel('Include recent chat').check();
+  await selection.getByRole('button', { name: 'Generate a reply' }).click();
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect.poll(() => requestBody.includeConversation).toBe(true);
+  expect(requestBody.conversation).toHaveLength(4);
+  expect(requestBody.structure).toBeUndefined();
+  await expect(page.locator('.ai-message-assistant')).toHaveCount(3);
 
   await selection.getByRole('button', { name: 'Clear' }).click();
   await expect(selection).toBeHidden();
@@ -482,6 +491,221 @@ test('AI can stop, retry the original prompt, and jump to a cited heading', asyn
   await expect(page.getByRole('textbox', { name: 'Document body' })).toBeFocused();
   expect(await page.evaluate(() => document.getSelection().anchorNode.parentElement.closest('h2')?.textContent))
     .toBe('Budget');
+});
+
+test('AI keeps reply, rewrite, and continuation separate for the same selection', async ({ page }) => {
+  await note(page, '<p>Before. Selected sentence. After.</p>');
+  const paragraph = page.locator('#content-input p');
+  const selection = page.locator('#ai-assistant-selection');
+  const input = page.locator('#ai-assistant-input');
+  const proposals = page.locator('#ai-assistant-proposals');
+  const requests = [];
+  let continuationCalls = 0;
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    requests.push(request);
+    const revision = request.revision;
+    if (request.intent === 'reply') {
+      await route.fulfill({ json: { answer: 'Thanks for sharing.', revision } });
+      return;
+    }
+    if (request.intent === 'continue' && ++continuationCalls > 1) {
+      await route.fulfill({ json: {
+        revision, operations: [{ action: 'insert_content', target: { kind: 'cursor' }, content: 'New writing.' }],
+      } });
+      return;
+    }
+    await route.fulfill({ json: {
+      revision, operations: [{ action: 'replace_text', target: { kind: 'selection' }, content: 'Rewritten.' }],
+    } });
+  });
+
+  async function selectPassage() {
+    await paragraph.click();
+    await paragraph.evaluate((element) => {
+      const range = document.createRange();
+      range.setStart(element.firstChild, 'Before. '.length);
+      range.setEnd(element.firstChild, 'Before. Selected sentence.'.length);
+      document.getSelection().removeAllRanges();
+      document.getSelection().addRange(range);
+    });
+    await page.locator('[data-ai-ask]').click();
+    await expect(selection.locator('blockquote')).toHaveText('Selected sentence.');
+  }
+
+  await selectPassage();
+  await selection.getByRole('button', { name: 'Generate a reply' }).click();
+  await input.press('Enter');
+  await expect(page.locator('.ai-message-assistant')).toContainText('Thanks for sharing.');
+  await expect(page.getByRole('button', { name: 'Insert below selection' })).toBeVisible();
+  await expect(paragraph).toHaveText('Before. Selected sentence. After.');
+
+  await input.fill('Rewrite the selected text and continue writing.');
+  await input.press('Enter');
+  await expect(page.getByText('Choose Rewrite selection to replace the passage or Continue writing to add after it.')).toBeVisible();
+  expect(requests).toHaveLength(1);
+
+  await selection.getByRole('button', { name: 'Continue after selection' }).click();
+  const action = page.getByRole('combobox', { name: 'Action', exact: true });
+  await expect(action).toHaveValue('continue');
+  await action.selectOption('auto');
+  await input.fill('Could you please continue writing here?');
+  await input.press('Enter');
+  await expect(page.locator('#ai-request-error')).toContainText('Retry Continue writing');
+  await expect(proposals.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(proposals).toContainText('Insert after the selected passage');
+  await expect(paragraph).toHaveText('Before. Selected sentence. After.');
+  await proposals.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(paragraph).toHaveText('Before. Selected sentence. New writing. After.');
+  expect(await page.evaluate(() => document.getSelection().anchorOffset))
+    .toBe('Before. Selected sentence. New writing.'.length);
+
+  await selectPassage();
+  await selection.getByRole('button', { name: 'Rewrite selection' }).click();
+  await input.press('Enter');
+  await proposals.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(paragraph).toHaveText('Before. Rewritten. New writing. After.');
+  expect(requests.map(({ intent }) => intent)).toEqual(['reply', 'continue', 'continue', 'rewrite']);
+  expect(requests.map(({ selectedText }) => selectedText)).toEqual(Array(4).fill('Selected sentence.'));
+});
+
+test('AI sends the current section and highlights its cited passage even after unrelated typing', async ({ page }) => {
+  await note(page, '<h2>Budget</h2><p>Approved for 75 credits.</p><h2>Hiring</h2><p>Interview notes.</p>');
+  const editor = page.locator('#content-input');
+  let request;
+  let finishReply;
+  const replyReady = new Promise(resolve => { finishReply = resolve; });
+  await page.route('**/api/documents/*/ai', async (route) => {
+    request = route.request().postDataJSON();
+    await replyReady;
+    await route.fulfill({ json: {
+      answer: 'The approval is for 75 credits.', revision: request.revision, limitedContext: true,
+      sectionsUsed: ['Budget'],
+      sources: [{ id: 'S1', label: 'Budget', quote: 'Approved for 75 credits.' }],
+    } });
+  });
+  await editor.getByText('Approved for 75 credits.').click();
+  await page.locator('#ai-assistant-button').click();
+  await page.getByRole('combobox', { name: 'Context', exact: true }).selectOption('section');
+  await page.locator('#ai-assistant-input').fill('How much was approved?');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect.poll(() => request?.scope).toBe('section');
+  expect(request.selectedText).toBe('Budget\nApproved for 75 credits.');
+  expect(request.selectedStructure).not.toContain('Interview notes');
+  expect(request.structure).toBeUndefined();
+
+  await editor.getByText('Interview notes.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Follow up.');
+  await saved(page);
+  finishReply();
+  await expect(page.locator('.ai-message-assistant')).toContainText('Based on an earlier version');
+  await expect(page.locator('.ai-message-references')).toContainText('Sections consulted');
+  await expect(page.locator('.ai-message-references blockquote')).toHaveText('Approved for 75 credits.');
+  await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  expect(await page.evaluate(() => document.getSelection().toString())).toBe('Approved for 75 credits.');
+});
+
+test('AI remaps an unchanged selection and can regenerate after the target changes', async ({ page }) => {
+  await note(page, '<p>Keep this line.</p><p>Rewrite this draft.</p>');
+  const editor = page.locator('#content-input');
+  const requests = [];
+  const release = [];
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    const index = requests.push(request) - 1;
+    if (index < 2) await new Promise(resolve => { release[index] = resolve; });
+    await route.fulfill({ json: {
+      answer: 'Here is a revision.', revision: request.revision,
+      operations: [{ action: 'replace_text', target: { kind: 'selection' }, content: 'A revised draft.', format: 'text' }],
+    } });
+  });
+
+  async function askForEdit() {
+    await editor.locator('p').last().click();
+    await editor.locator('p').last().selectText();
+    await page.locator('[data-ai-ask]').click();
+    await page.locator('#ai-assistant-input').fill('Rewrite the passage.');
+    await page.locator('#ai-assistant-input').press('Enter');
+  }
+
+  await askForEdit();
+  await expect.poll(() => requests.length).toBe(1);
+  await editor.locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' More context.');
+  release[0]();
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(editor.locator('p')).toHaveText(['Keep this line. More context.', 'A revised draft.']);
+
+  await askForEdit();
+  await expect.poll(() => requests.length).toBe(2);
+  await editor.locator('p').last().click();
+  await editor.locator('p').last().selectText();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.insertText('nother');
+  await expect(editor.locator('p').last()).toHaveText('Another revised draft.');
+  release[1]();
+  const proposals = page.locator('#ai-assistant-proposals');
+  await expect(proposals.getByRole('button', { name: 'Accept', exact: true })).toBeDisabled();
+  await proposals.getByRole('button', { name: 'Regenerate for current text' }).click();
+  await expect.poll(() => requests[2]?.selectedText).toBe('Another revised draft.');
+  await proposals.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(editor.locator('p').last()).toHaveText('A revised draft.');
+});
+
+test('meeting notes generate a reviewable checklist and saved chats can be resumed', async ({ page }) => {
+  const title = 'Launch meeting';
+  await note(page, '<p>We agreed to launch. Sam will send the brief on Friday.</p>', title);
+  await page.route('**/api/documents/*/ai', async (route) => {
+    const request = route.request().postDataJSON();
+    if (!request.instruction.startsWith('Turn these meeting notes')) {
+      await route.fulfill({ json: { answer: 'A separate chat reply.', revision: request.revision } });
+      return;
+    }
+    expect(request.scope).toBe('document');
+    expect(request.instruction).toContain('when the notes explicitly give them');
+    await route.fulfill({ json: {
+      answer: 'Here are the decisions and agreed actions.', revision: request.revision,
+      operations: [{
+        action: 'insert_content', target: { kind: 'document_end' },
+        content: '## Decisions\n\n- Launch approved.\n\n## Action items\n\n- [ ] Sam: Send the brief by Friday.',
+      }],
+    } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await page.getByLabel('Save chats on this device').check();
+  await page.getByRole('button', { name: 'Meeting notes to actions' }).click();
+  await page.locator('#ai-assistant-input').press('Enter');
+  const editor = page.locator('#content-input');
+  const list = editor.locator('ul[data-type="taskList"]');
+  await expect(list).toHaveCount(0);
+  await page.locator('#ai-assistant-proposals').getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(list).toContainText('Sam: Send the brief by Friday.');
+  await saved(page);
+
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(page.locator('#ai-assistant-messages')).toBeEmpty();
+  await page.locator('#ai-assistant-input').fill('A separate question');
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('#ai-assistant-messages')).toContainText('A separate chat reply.');
+
+  await open(page);
+  await page.locator('#home-recent .home-document-open').filter({ hasText: title }).click();
+  await page.locator('#ai-assistant-button').click();
+  await expect(page.getByLabel('Save chats on this device')).toBeChecked();
+  await expect(page.locator('#ai-assistant-messages')).toContainText('A separate chat reply.');
+  const chats = page.getByRole('combobox', { name: 'Chat', exact: true });
+  const priorChat = chats.locator('option').filter({ hasText: 'Turn these meeting notes' });
+  await chats.selectOption(await priorChat.getAttribute('value'));
+  await expect(page.locator('#ai-assistant-messages')).toContainText('Here are the decisions and agreed actions.');
+  await page.getByRole('button', { name: 'Delete current chat' }).click();
+  await expect(priorChat).toHaveCount(0);
+  await page.getByLabel('Save chats on this device').uncheck();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('orbitbot:ai-chats:'))))
+    .toEqual([]);
 });
 
 test('AI answers can be inserted as native document blocks and undone', async ({ page }) => {
@@ -657,7 +881,8 @@ test('structured inline edits preserve text outside the selected range', async (
   await note(page, '<p>Before Middle after.</p>');
   const paragraph = page.locator('.tiptap-content p');
   await paragraph.click();
-  await page.keyboard.press('Home');
+  await paragraph.selectText();
+  await page.keyboard.press('ArrowLeft');
   for (let index = 0; index < 7; index += 1) {
     await page.keyboard.press('ArrowRight');
   }
@@ -834,7 +1059,7 @@ test('AI operations cannot change a block outside the requested selection', asyn
     getSelection().addRange(range);
   });
   await page.locator('[data-ai-ask]').click();
-  await page.getByLabel('Include document context').check();
+  await page.getByRole('combobox', { name: 'Context', exact: true }).selectOption('document');
   await page.locator('#ai-assistant-input').fill('Bold this sentence.');
   await page.locator('#ai-assistant-input').press('Enter');
   await expect(page.locator('.ai-operation-review-card')).toHaveCount(2);
@@ -964,7 +1189,8 @@ test('selection actions review edits inline and undo keeps earlier typing', asyn
   await toolbar.getByRole('button', { name: 'Improve', exact: true }).click();
   const review = paragraph.locator('.ai-inline-review');
   await expect(review.locator('.ai-inline-replacement')).toHaveText('Clear copy.');
-  await expect(paragraph.locator('.ai-inline-original')).toHaveText('Draft copy. Typed.');
+  await expect(review.locator('.ai-inline-replacement ins')).toHaveText('Clear');
+  expect(await paragraph.locator('.ai-inline-original').allTextContents()).toEqual(['Draft', ' Typed.']);
   await expect(page.locator('#ai-assistant-panel')).toBeHidden();
   expect(requests[0]).toMatchObject({ scope: 'selected', selectedText: 'Draft copy. Typed.', conversation: [] });
   expect(requests[0].instruction).toContain('Improve');
@@ -1018,7 +1244,7 @@ test('inline proposals track separate blocks and expire when the target changes'
   await expect(page.locator('.ai-inline-review')).toHaveCount(2);
   await paragraphs.first().getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(paragraphs.last().locator('.ai-inline-review')).toBeVisible();
-  await expect(paragraphs.last().locator('.ai-inline-original')).toHaveText('Second draft.');
+  await expect(paragraphs.last().locator('.ai-inline-original')).toHaveText('draft');
 
   await paragraphs.last().locator('.ai-inline-original').click();
   await page.keyboard.type('x');
@@ -1358,4 +1584,158 @@ test('mouse dragging moves a whole dropdown and undo preserves its nested writin
   await expect(editor.locator(':scope > p').first()).toHaveText('Above the dropdown.');
   await expect(editor.locator('[data-type="detailsContent"]')).toHaveText('Keep the whole block.');
   await saved(page);
+});
+
+test('AI modes, note mentions, writing preferences and follow-ups respect their context', async ({ page }) => {
+  await open(page);
+  const other = await mutate(page, 'POST', '/api/documents', { title: 'Revenue targets', content: '<p>Goal 2M.</p>' });
+  await note(page, '<p>Dear team, please review this plan.</p>');
+  const calls = [];
+  await page.route('**/api/documents/*/ai', async route => {
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    await route.fulfill({ json: { revision: body.revision, answer: 'The target is two million.' } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await expect(page.locator('#ai-smart-action')).toHaveText('Polish email');
+  await page.getByRole('button', { name: 'AI settings' }).click();
+  await page.locator('#ai-style').fill('Write concisely.');
+  await page.locator('#ai-sample').fill('Keep it clear.');
+  await page.locator('#ai-settings button[type=submit]').click();
+  await page.locator('.ai-modes').getByText('Ask').click();
+  const input = page.locator('#ai-assistant-input');
+  await input.fill('What is the goal? @Rev');
+  await expect(page.locator('#ai-mention-results button')).toHaveText('Revenue targets');
+  await input.press('Enter');
+  await expect(page.locator('#ai-attachments')).toContainText('Revenue targets');
+  await input.press('Enter');
+  await expect(page.locator('.ai-follow-ups')).toHaveCount(1);
+  expect(calls[0]).toMatchObject({
+    intent: 'reply', referenceIds: [other.id], writingStyle: 'Write concisely.', styleSample: 'Keep it clear.',
+  });
+  await page.locator('.ai-follow-ups').getByText('Shorter').click();
+  await expect(page.locator('.ai-follow-ups')).toHaveCount(2);
+  expect(calls[1]).toMatchObject({ scope: 'selected', selectedText: 'The target is two million.', intent: 'reply' });
+  expect(calls[1].referenceIds).toBeUndefined();
+  expect(calls[1].selectedStructure).toBeUndefined();
+  await page.locator('.ai-message-assistant').last().getByText('Try again').click();
+  await expect(page.locator('.ai-follow-ups')).toHaveCount(3);
+  expect(calls[2]).toEqual(calls[1]);
+  await page.locator('#ai-settings-open').click();
+  await page.locator('#ai-forget-style').click();
+  await page.locator('#ai-settings button[type=submit]').click();
+  await page.locator('.ai-modes').getByText('Edit').click();
+  await input.fill('Polish the greeting');
+  await input.press('Enter');
+  await expect.poll(() => calls.at(-1).intent).toBe('edit');
+  expect(calls.at(-1).writingStyle).toBeUndefined();
+  expect(calls.at(-1).styleSample).toBeUndefined();
+});
+
+test('AI review shows word changes, pins a comment across reload and keeps unanswered questions intact', async ({ page }) => {
+  await note(page, '<p>We is ready.</p><p>The owner is unknown.</p>');
+  await page.route('**/api/documents/*/ai', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.intent).toBe('review');
+    await route.fulfill({ json: {
+      answer: 'Check the verb and owner.', revision: body.revision, changes: [
+        { summary: 'Grammar - agreement', anchor: 'We is ready.', replacement: 'We are ready.' },
+        { summary: 'Missing detail - Who owns this?', anchor: 'The owner is unknown.', replacement: 'The owner is unknown.' },
+      ],
+    } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('.ai-modes').getByText('Review').click();
+  await page.locator('#ai-assistant-input').press('Enter');
+  await expect(page.locator('.ai-category-counts')).toContainText('Grammar · 1');
+  await expect(page.locator('.ai-difference del')).toHaveText('is');
+  await expect(page.locator('#ai-assistant-proposals .ai-difference ins')).toHaveText('are');
+  await expect(page.locator('#content-input .ai-difference ins')).toHaveText('are');
+  await expect(page.locator('#content-input .ai-inline-original')).toHaveText('is');
+  await page.locator('.ai-review-card').last().getByText('Pin comment').click();
+  await expect(page.locator('#ai-comments')).toContainText('Who owns this?');
+  await page.locator('#ai-assistant-proposals').getByText('Accept all').click();
+  await expect(page.locator('#content-input')).toContainText('We are ready.');
+  await saved(page);
+  await open(page);
+  await page.locator('#home-recent .home-document-open').filter({ hasText: 'Writing room' }).click();
+  await page.locator('#ai-assistant-button').click();
+  await expect(page.locator('#ai-comments')).toContainText('Who owns this?');
+  await expect(page.locator('#content-input .ai-pinned')).toHaveText('The owner is unknown.');
+  await page.locator('#ai-comments').getByText('Show passage').click();
+  await expect.poll(() => page.evaluate(() => document.getSelection().toString())).toBe('The owner is unknown.');
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-comments').getByText('Resolve').click();
+  await expect(page.locator('#ai-comments')).toBeHidden();
+});
+
+test('AI autocomplete appears only as a decoration and Tab inserts undoable text', async ({ page }) => {
+  const entry = await note(page, '<p>Private unrelated paragraph.</p><p>We intend to</p>');
+  const calls = [];
+  await page.route('**/api/documents/*/ai', async route => {
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    await route.fulfill({ json: { revision: body.revision, answer: 'in June.' } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-settings-open').click();
+  await expect(page.locator('#ai-autocomplete')).not.toBeChecked();
+  await page.locator('#ai-autocomplete').check();
+  await page.locator('#ai-settings button[type=submit]').click();
+  await page.locator('#ai-assistant-close').click();
+  const last = page.locator('#content-input p').last();
+  await last.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' release the report');
+  await expect(page.locator('.ai-ghost')).toContainText('in June.', { timeout: 8000 });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ intent: 'autocomplete', scope: 'selected', selectedText: 'We intend to release the report' });
+  expect(JSON.stringify(calls)).not.toContain('Private unrelated');
+  const stored = await (await page.request.get('/api/documents/' + entry.id)).json();
+  expect(stored.content).not.toContain('in June.');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.ai-ghost')).toHaveCount(0);
+  await expect(last).toHaveText('We intend to release the report in June.');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(last).toHaveText('We intend to release the report');
+});
+
+test('AI voice instructions stay editable until the user sends them', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() {
+        this.onresult({ results: [[{ transcript: 'the first paragraph' }]] });
+        this.onend();
+      }
+      abort() {}
+    };
+  });
+  await note(page);
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-assistant-input').fill('Rewrite');
+  await page.locator('#ai-voice').click();
+  await expect(page.locator('#ai-assistant-input')).toHaveValue('Rewrite the first paragraph');
+  await expect(page.locator('#ai-assistant-messages')).toBeEmpty();
+  await expect(page.locator('#ai-voice')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('AI autocomplete dismisses with Escape without touching the document', async ({ page }) => {
+  await note(page, '<p>Our plan for next year</p>');
+  await page.route('**/api/documents/*/ai', async route => {
+    const { revision } = route.request().postDataJSON();
+    await route.fulfill({ json: { revision, answer: 'the annual budget.' } });
+  });
+  await page.locator('#ai-assistant-button').click();
+  await page.locator('#ai-settings-open').click();
+  await page.locator('#ai-autocomplete').check();
+  await page.locator('#ai-settings button[type=submit]').click();
+  await page.locator('#ai-assistant-close').click();
+  const paragraph = page.locator('#content-input p');
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' includes');
+  await expect(page.locator('.ai-ghost')).toHaveCount(1, { timeout: 8000 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.ai-ghost')).toHaveCount(0);
+  await expect(paragraph).toHaveText('Our plan for next year includes');
 });

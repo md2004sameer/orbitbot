@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.io.IOException;
@@ -177,6 +178,54 @@ class AiUsageTests {
     }
 
     @Test
+    void selectedActionRejectsAReplacementForAContinuationOrReply() throws Exception {
+        TestDocument note = createDocument("A draft");
+        var upstream = JSON.readTree(SUCCESS).deepCopy();
+        var message = (tools.jackson.databind.node.ObjectNode) upstream.at("/choices/0/message");
+        message.put("content", """
+                {"answer":"Here is an edit.","operations":[{"action":"replace_text","target":{"kind":"selection"},"content":"A revised draft"}]}
+                """);
+        reply = new Reply(200, upstream.toString(), null, null);
+
+        var request = JSON.createObjectNode().put("instruction", "Help with this passage.")
+                .put("scope", "selected").put("selectedText", "A draft").put("revision", 1);
+        for (String intent : List.of("continue", "reply")) {
+            request.put("intent", intent);
+            mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                            .contentType("application/json").content(request.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.operations").isEmpty())
+                    .andExpect(jsonPath("$.intentMismatch").value(true));
+            assertThat(PROVIDER_REQUEST.get()).contains("Selected assistant action:")
+                    .contains("continue".equals(intent) ? "Preserve all existing text" : "Return an empty operations array");
+        }
+    }
+
+    @Test
+    void anAnswerRetainsItsSourceRevisionWhenTheNoteChangesDuringGeneration() throws Exception {
+        TestDocument note = createDocument("Original content");
+        var reachedProvider = new CountDownLatch(1);
+        var releaseProvider = new CountDownLatch(1);
+        reply = new Reply(200, SUCCESS, reachedProvider, releaseProvider);
+
+        try (var caller = Executors.newVirtualThreadPerTaskExecutor()) {
+            var answer = caller.submit(() -> ask(note, FIRST_IP, UUID.randomUUID()));
+            try {
+                assertThat(reachedProvider.await(3, TimeUnit.SECONDS)).isTrue();
+                mvc.perform(put("/api/documents/{id}", note.id()).session(note.session()).with(csrf())
+                                .contentType("application/json").content("""
+                                        {"title":"Note","content":"New content","revision":1}
+                                        """))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+            } finally {
+                releaseProvider.countDown();
+            }
+            answer.get(5, TimeUnit.SECONDS).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.revision").value(1))
+                    .andExpect(jsonPath("$.answer").value("An answer."));
+        }
+    }
+
+    @Test
     void appliesRollingAndDailyIpLimitsAcrossGuestSessions() throws Exception {
         for (int i = 0; i < 2; i++) {
             ask(createDocument("Guest note"), FIRST_IP, UUID.randomUUID()).andExpect(status().isOk());
@@ -315,6 +364,29 @@ class AiUsageTests {
     }
 
     @Test
+    void conversationOptInIsIndependentOfDocumentContext() throws Exception {
+        TestDocument note = createDocument("Selected excerpt\nUnrelated private paragraph");
+        var payload = JSON.createObjectNode().put("instruction", "Explain this.").put("revision", 1)
+                .put("scope", "selected").put("selectedText", "Selected excerpt")
+                .put("structure", "Unrelated private structure")
+                .put("includeDocumentContext", true).put("includeConversation", false);
+        payload.putArray("conversation").addObject().put("role", "user")
+                .put("content", "Unrelated previous message");
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(payload.toString()))
+                .andExpect(status().isOk());
+        assertThat(PROVIDER_REQUEST.get()).contains("Unrelated private paragraph")
+                .doesNotContain("Unrelated previous message");
+
+        payload.put("includeDocumentContext", false).put("includeConversation", true);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(payload.toString()))
+                .andExpect(status().isOk());
+        assertThat(PROVIDER_REQUEST.get()).contains("Selected excerpt", "Unrelated previous message")
+                .doesNotContain("Unrelated private paragraph", "Unrelated private structure");
+    }
+
+    @Test
     void longDocumentsSendRelevantSectionsAndReturnKnownCitations() throws Exception {
         String filler = "Unrelated notes. ".repeat(4000);
         var input = JSON.createObjectNode().put("title", "Project log")
@@ -326,8 +398,9 @@ class AiUsageTests {
             var heading = blocks.addObject().put("type", "heading");
             heading.putObject("attrs").put("blockId", section.get(1)).put("level", 2);
             heading.putArray("content").addObject().put("type", "text").put("text", section.get(0));
-            blocks.addObject().put("type", "paragraph").putArray("content").addObject()
-                    .put("type", "text").put("text", section.get(2));
+            var paragraph = blocks.addObject().put("type", "paragraph");
+            paragraph.putObject("attrs").put("blockId", section.get(1) + "-passage");
+            paragraph.putArray("content").addObject().put("type", "text").put("text", section.get(2));
         }
         var session = new MockHttpSession();
         var created = mvc.perform(post("/api/documents").session(session).with(csrf())
@@ -347,7 +420,9 @@ class AiUsageTests {
                                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.limitedContext").value(true))
                 .andExpect(jsonPath("$.sources.length()").value(1))
-                .andExpect(jsonPath("$.sources[0].blockId").value("budget"));
+                .andExpect(jsonPath("$.sources[0].blockId").value("budget-passage"))
+                .andExpect(jsonPath("$.sources[0].quote").value("The allocation is 75 credits."))
+                .andExpect(jsonPath("$.sectionsUsed[1]").value("Launch budget"));
         assertThat(PROVIDER_REQUEST.get()).contains("[S2] Launch budget", "The allocation is 75 credits.")
                 .doesNotContain(filler);
     }
@@ -394,6 +469,86 @@ class AiUsageTests {
         assertThat(result.at("/data/usage/remainingTokens").asInt()).isEqualTo(19_880);
         assertThat(logValue(key, "status", String.class)).isEqualTo("SUCCESS");
         assertThat(globalReserved()).isZero();
+    }
+
+    @Test
+    void workspaceReviewChecksRevisionsOwnershipAndTaskStateBeforeAnswering() throws Exception {
+        var note = createDocument("""
+                <ul data-type="taskList"><li data-type="taskItem" data-checked="false" data-due="2026-12-20" data-priority="High"><p>Publish notes</p></li></ul>
+                """);
+        var reference = createDocument(note.session(), """
+                <ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Review draft</p></li></ul>
+                """);
+        createDocument(note.session(), "Unselected material");
+        var other = createDocument("Another guest");
+        var body = JSON.createObjectNode().put("instruction", "Find open tasks")
+                .put("scope", "document").put("intent", "reply").put("revision", 1);
+        body.putObject("workspaceReferences").put(other.id(), 1);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                .contentType("application/json").content(body.toString())).andExpect(status().isNotFound());
+        body.putObject("workspaceReferences").put(reference.id(), 2);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                .contentType("application/json").content(body.toString())).andExpect(status().isConflict());
+        assertThat(PROVIDER_CALLS.get()).isZero();
+        body.putObject("workspaceReferences").put(reference.id(), 1);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                .contentType("application/json").content(body.toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.operations.length()").value(0)).andExpect(jsonPath("$.changes.length()").value(0));
+        assertThat(PROVIDER_REQUEST.get()).contains("[Open task, due 2026-12-20, priority High] Publish notes",
+                "[Completed] Review draft").doesNotContain("Unselected material", "Another guest");
+    }
+
+    @Test
+    void referencesAreOwnedBoundedAndReadOnlyDuringReview() throws Exception {
+        var note = createDocument("We is ready.");
+        var other = createDocument("Private guest data");
+        var reference = createDocument(note.session(), "Launch on Monday. " + "extra ".repeat(400) + "End marker");
+        var body = JSON.createObjectNode().put("instruction", "Review grammar")
+                .put("scope", "document").put("intent", "review").put("revision", 1)
+                .put("writingStyle", "Short sentences").put("styleSample", "Hello again.");
+        body.putArray("referenceIds").add(other.id());
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                .contentType("application/json").content(body.toString())).andExpect(status().isNotFound());
+        assertThat(PROVIDER_CALLS.get()).isZero();
+
+        body.putArray("referenceIds").add(reference.id());
+        var upstream = JSON.readTree(SUCCESS).deepCopy();
+        var message = (tools.jackson.databind.node.ObjectNode) upstream.at("/choices/0/message");
+        message.put("content", """
+                {"answer":"One grammar issue","changes":[
+                  {"anchor":"We is ready.","replacement":"We are ready.","summary":"Grammar - agreement"},
+                  {"anchor":"Launch on Monday.","replacement":"Cancel","summary":"Clarity - change"}]}
+                """);
+        reply = new Reply(200, upstream.toString(), null, null);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.changes.length()").value(1))
+                .andExpect(jsonPath("$.changes[0].replacement").value("We are ready."));
+        assertThat(PROVIDER_REQUEST.get()).contains("Launch on Monday.", "Short sentences", "Hello again.",
+                "Inconsistency").doesNotContain("End marker", "Private guest data");
+    }
+
+    @Test
+    void autocompleteUsesOnlyTheExcerptAndHasItsOwnLimit() throws Exception {
+        var note = createDocument("Unrelated secret. Current passage.");
+        var body = JSON.createObjectNode().put("instruction", "Continue")
+                .put("scope", "selected").put("selectedText", "Current passage.")
+                .put("intent", "autocomplete").put("revision", 1);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.usage.remainingCompletions").value(0))
+                .andExpect(jsonPath("$.usage.remainingRequests").value(4));
+        assertThat(PROVIDER_REQUEST.get()).contains("Current passage.").doesNotContain("Unrelated secret");
+        assertThat(JSON.readTree(PROVIDER_REQUEST.get()).path("max_tokens").asInt()).isEqualTo(96);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(status().isTooManyRequests());
+        body.put("includeDocumentContext", true);
+        mvc.perform(post("/api/documents/{id}/ai", note.id()).session(note.session()).with(csrf())
+                        .contentType("application/json").content(body.toString()))
+                .andExpect(status().isBadRequest());
+        assertThat(PROVIDER_CALLS.get()).isEqualTo(1);
+        ask(note, FIRST_IP, UUID.randomUUID()).andExpect(status().isOk());
     }
 
     private TestDocument createDocument(String text) throws Exception {

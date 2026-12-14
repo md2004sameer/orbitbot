@@ -22,10 +22,23 @@ public class DocumentService {
     }
     public Document createDocument(DocumentOwner owner) { return createDocument(owner, null, "", null); }
     public Document createDocument(DocumentOwner owner, String title, String content, Map<String, Object> contentJson) {
-        Workspace workspace = workspaces.resolve(owner); workspaces.lock(workspace.getId(), owner);
+        return createDocument(owner, title, content, contentJson, null, null);
+    }
+    public Document createDocument(DocumentOwner owner, String title, String content, Map<String, Object> contentJson,
+            String kind, String parentId) {
+        Workspace workspace = workspaces.resolve(owner);
+        workspaces.lock(workspace.getId(), owner);
+        if (parentId != null) {
+            Document parent = getDocument(parentId, owner.inWorkspace(workspace.getId()));
+            if (parent.isArchived()) throw notFound();
+            if ("project".equals(kind)) throw new IllegalArgumentException("Create projects at the workspace root");
+        }
         Document document = new Document(); document.setWorkspaceId(workspace.getId());
         document.setTitle(title == null ? "Untitled" : title); document.setContent(content == null ? "" : content);
-        document.setContentJson(contentJson); document.setSortOrder(nextOrder(workspace.getId(), null));
+        document.setDocumentKind(kind == null ? "note" : kind);
+        document.setParentId(parentId);
+        document.setContentJson(contentJson);
+        document.setSortOrder(nextOrder(workspace.getId(), parentId));
         if (owner.userId() != null) document.setOwnerUser(users.getReferenceById(owner.userId()));
         else document.setGuestId(owner.guestId());
         document = documents.saveAndFlush(document); checkpoint(document, owner, "created"); return document;
@@ -35,6 +48,7 @@ public class DocumentService {
         String title = source.getTitle().isBlank() ? "Untitled" : source.getTitle();
         Document duplicate = createDocument(owner.inWorkspace(source.getWorkspaceId()),
                 title.substring(0, Math.min(title.length(), 153)) + " (copy)", source.getContent(), source.getContentJson());
+        duplicate.setDocumentKind(source.getDocumentKind());
         duplicate.setParentId(source.getParentId()); duplicate.setIcon(source.getIcon()); duplicate.setCoverRef(source.getCoverRef());
         duplicate.setSortOrder(nextOrder(source.getWorkspaceId(), source.getParentId()));
         return documents.saveAndFlush(duplicate);

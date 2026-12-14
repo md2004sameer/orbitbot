@@ -2,6 +2,8 @@
 
 OrbitBot is a free-to-use text editor with selection-based rich-text formatting, autosave, local draft recovery, search, and document export.
 
+See the [workspace guide](docs/workspace-design.md) for search, projects and folders, templates, document tabs, My tasks, quick capture, links, split view and Workspace AI.
+
 The workspace includes a home page with recently edited notes and favorites, sorting, expandable document trees, and Trash with restore and permanent deletion. Changes show whether they are saved on the server or only in this browser. Pending edits sync automatically when the browser reconnects; use **Retry sync** to retry manually. Archive keeps inactive notes accessible, version history previews and restores saved checkpoints, and document details let you set icons and covers. Writing preferences sync with registered accounts.
 
 ## PostgreSQL / Neon
@@ -93,7 +95,23 @@ The default application budget is USD 1.00 per UTC day. Change it with `AI_QUOTA
 
 The editor sends a bounded Tiptap document snapshot with stable block IDs, the selection or cursor, the saved revision, and writing preferences. The assistant streams its answer and presents proposed operations for review when generation finishes. Accepting an operation batch applies it as one undoable edit. The AI endpoint also supports a regular JSON response for clients that omit `X-OrbitBot-Stream: true`.
 
-Selection requests use the excerpt by default. **Include document context** adds the document and recent conversation to that request. The assistant prioritizes relevant sections when the document exceeds the input budget and links to cited headings when available. Replies can be copied or inserted below the selection as an undoable edit. **Stop** closes the browser request, and **Retry** resubmits the same prompt. A provider request that already started can still count toward usage.
+Choose **Whole note**, **Selection**, or **Current section** in the composer. Selection requests start with the selected excerpt. **Include recent chat** independently adds recent messages from the active chat. The assistant prioritizes relevant passages within the input budget, shows which sections it consulted when context is partial, and links cited excerpts to their location in the note.
+
+Use **Rewrite selection** to review a replacement for the selected passage. **Continue writing** adds new text at the cursor or just after a selection. **Answer or reply** returns a chat response you can copy or insert below the selection.
+
+When you keep typing during a request, answers based on the earlier version stay available. Edit proposals track their original targets. If a target changes, use **Regenerate for current text** to ask for a fresh proposal. Replies can be copied or inserted below the selection as an undoable edit when the answer still matches the current version. **Stop** closes the browser request, and **Retry** resubmits the same prompt. A provider request that already started can still count toward usage.
+
+Use **Meeting notes to actions** to prepare a proposed Decisions section and a checklist of agreed actions. **New chat** starts a separate conversation in the same note. Enable **Save chats on this device** to resume conversations after refreshing this browser. Turn it off to remove the saved copies for the note.
+
+### Writing modes and context
+
+Open the writing partner with **Alt+A**. **Auto** infers the action. **Ask** answers in chat. **Edit** proposes changes for approval. **Review** checks grammar, clarity, repetition, inconsistencies and missing details. Press Enter with an empty Review prompt to run the standard checks, or type a narrower request. Plain-text revisions highlight changed words. Select **Show passage** to locate a finding or **Pin comment** to keep it on this device. Resolve a pin to remove it. Pins store the quoted passage and comment outside the document and are excluded from exports.
+
+Type **@** in a prompt and select up to three other saved notes in the active workspace. The server checks ownership and sends read-only excerpts of up to 1,200 UTF-8 bytes per note. Remove a reference with its × button. Attachments apply to that request and its retries. **Shorter**, **Expand** and **Simplify** use the answer as the excerpt. **Try again** repeats the original request while the document is unchanged.
+
+Open **AI settings** to save style guidance and an optional writing sample locally for this workspace. These are sent with manual AI requests until you clear and save the settings. **Dictate** uses the browser’s speech recognition service, which may process audio remotely. Review the transcript before sending. Browser support and microphone access are required.
+
+**Suggest text as I type** is off by default. When enabled, pause at the end of a paragraph with the panel closed. Autocomplete sends up to 800 characters of that paragraph. Press Tab to accept or Escape to dismiss. Suggestions count toward normal AI usage and are capped at one fifth of the daily request limit, rounded down with a minimum of one. The defaults allow one attempt for guests and six for registered users each UTC day. The usage API reports the remaining count in `remainingCompletions`.
 
 ## Checks and editor bundle
 

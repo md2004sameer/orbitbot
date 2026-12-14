@@ -21,11 +21,29 @@ public record DocumentAiContext(String text, List<Source> sources, boolean limit
             "please", "section", "show", "summarize", "summary", "tell", "the", "this", "what", "when",
             "where", "which", "who", "why", "with", "would", "you");
 
-    public record Source(String id, String label, String blockId) {}
-    private record Section(int position, Source source, String body) {
-        String heading() {
-            return source == null ? "" : "[" + source.id() + "] " + source.label() + "\n";
+    public record Source(String id, String label, String blockId, String quote) {}
+    private record Section(int position, String label, String blockId, String body) {
+        String id() {
+            return "S" + (position + 1);
         }
+
+        String heading() {
+            return "[" + id() + "] " + label + "\n";
+        }
+    }
+
+    static DocumentAiContext selection(String selectedText, String scope, String instruction) {
+        if (selectedText == null || selectedText.isBlank()) return EMPTY;
+        Set<String> terms = words(instruction);
+        String passage = selectedText.lines().filter(line -> !line.isBlank())
+                .max(Comparator.comparingInt(line -> score(line, terms))).orElse(selectedText);
+        String quote = excerptNearMatch(passage.strip(), terms, 240).strip();
+        String label = "section".equals(scope) ? "Current section" : "Selected passage";
+        return new DocumentAiContext("", List.of(new Source("S1", label, null, quote)), false);
+    }
+
+    public static String referenceExcerpt(String text, String instruction) {
+        return excerptNearMatch(text, words(instruction), 1200);
     }
 
     static DocumentAiContext select(JsonNode structure, String plainText, List<String> headings,
@@ -40,12 +58,11 @@ public record DocumentAiContext(String text, List<Source> sources, boolean limit
         Set<String> terms = words(instruction);
         StringBuilder text = new StringBuilder();
         if (limited) {
-            text.append("Partial document excerpts. State this limitation when answering about the whole document.\n\n");
+            text.append("Partial document excerpts. Say when they are insufficient to answer.\n\n");
             if (bytes(text.toString()) >= budget) return new DocumentAiContext("", List.of(), true);
             Map<Integer, Integer> scores = new HashMap<>();
             for (Section section : sections) {
-                scores.put(section.position(), score(section.body(), terms)
-                        + (section.source() == null ? 0 : 3 * score(section.source().label(), terms)));
+                scores.put(section.position(), 3 * score(section.body(), terms) + score(section.label(), terms));
             }
             int count = Math.min(sections.size(), Math.min(12, Math.max(1, budget / 300)));
             var ranked = sections.stream().filter(section -> scores.get(section.position()) > 0)
@@ -77,70 +94,60 @@ public record DocumentAiContext(String text, List<Source> sources, boolean limit
             if (excerpt.isBlank()) continue;
             text.append(heading).append(excerpt).append("\n\n");
             remaining -= bytes(heading) + bytes(excerpt) + 2;
-            if (section.source() != null) sources.add(section.source());
+            String quote = excerptNearMatch(excerpt, terms, 240).strip();
+            sources.add(new Source(section.id(), section.label(), section.blockId(), quote));
         }
         return new DocumentAiContext(text.toString(), sources, limited);
     }
 
     private static List<Section> structuredSections(JsonNode structure) {
         var sections = new ArrayList<Section>();
-        Source source = null;
-        StringBuilder body = new StringBuilder();
+        String heading = null;
+        String headingBlockId = null;
+        boolean headingHasPassage = true;
         for (JsonNode block : structure.path("content")) {
             StringBuilder blockText = new StringBuilder();
             appendText(block, blockText);
             String content = blockText.toString().strip();
             if (content.isEmpty()) continue;
             if ("heading".equals(block.path("type").stringValue())) {
-                addSection(sections, source, body.toString());
-                body.setLength(0);
-                String id = block.path("attrs").path("blockId").stringValue();
-                source = new Source("S" + (sections.size() + 1), utf8Prefix(content, 200), id);
-            } else if (source == null) {
-                addSection(sections, null, content);
+                if (!headingHasPassage) addSection(sections, heading, headingBlockId, heading);
+                heading = content;
+                headingBlockId = block.path("attrs").path("blockId").stringValue();
+                headingHasPassage = false;
             } else {
-                if (!body.isEmpty()) body.append('\n');
-                body.append(content);
+                addSection(sections, heading, block.path("attrs").path("blockId").stringValue(), content);
+                headingHasPassage = true;
             }
         }
-        addSection(sections, source, body.toString());
+        if (!headingHasPassage) addSection(sections, heading, headingBlockId, heading);
         return sections;
     }
 
     private static List<Section> plainSections(String plainText, List<String> headings) {
         var sections = new ArrayList<Section>();
-        var lines = plainText.lines().iterator();
-        if (headings.isEmpty()) {
-            lines.forEachRemaining(line -> addSection(sections, null, line));
-            return sections;
-        }
-        Source source = null;
-        StringBuilder body = new StringBuilder();
+        String heading = null;
+        boolean headingHasPassage = true;
         int headingIndex = 0;
-        while (lines.hasNext()) {
-            String line = lines.next();
+        for (String line : plainText.lines().toList()) {
+            if (line.isBlank()) continue;
             if (headingIndex < headings.size() && line.strip().equals(headings.get(headingIndex))) {
-                addSection(sections, source, body.toString());
-                body.setLength(0);
-                source = new Source("S" + (sections.size() + 1), utf8Prefix(line.strip(), 200), null);
+                if (!headingHasPassage) addSection(sections, heading, null, heading);
+                heading = line.strip();
+                headingHasPassage = false;
                 headingIndex++;
-            } else if (source == null) {
-                addSection(sections, null, line);
             } else {
-                if (!body.isEmpty()) body.append('\n');
-                body.append(line);
+                addSection(sections, heading, null, line.strip());
+                headingHasPassage = true;
             }
         }
-        addSection(sections, source, body.toString());
+        if (!headingHasPassage) addSection(sections, heading, null, heading);
         return sections;
     }
 
-    private static void addSection(List<Section> sections, Source source, String text) {
-        if (!text.isBlank()) {
-            sections.add(new Section(sections.size(), source, text));
-        } else if (source != null) {
-            sections.add(new Section(sections.size(), source, source.label()));
-        }
+    private static void addSection(List<Section> sections, String heading, String blockId, String text) {
+        String label = heading == null ? "Passage " + (sections.size() + 1) : utf8Prefix(heading, 200);
+        sections.add(new Section(sections.size(), label, blockId, text));
     }
 
     private static void appendText(JsonNode node, StringBuilder text) {

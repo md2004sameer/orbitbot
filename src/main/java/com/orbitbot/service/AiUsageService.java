@@ -47,19 +47,21 @@ public class AiUsageService {
             String title, String documentText, JsonNode savedStructure, List<String> headings,
             String documentStructure, String selectedText,
             String scope, String instruction, List<ConversationMessage> conversation, boolean stream,
-            boolean generateTitle) {
+            boolean generateTitle, String intent, DeepSeekAiService.WritingContext writingContext) {
+        boolean autocomplete = "autocomplete".equals(intent);
+        int outputLimit = properties.outputLimit(autocomplete);
         var prepared = provider.prepare(title, "", documentStructure, selectedText, scope, instruction, conversation,
-                properties.maxOutputTokens(), stream, generateTitle);
+                outputLimit, stream, generateTitle, intent, writingContext);
         int inputLimit = properties.maxInputTokens();
         while (!conversation.isEmpty() && prepared.estimatedInputTokens() > inputLimit - 1000) {
             conversation = conversation.subList(Math.min(2, conversation.size()), conversation.size());
             prepared = provider.prepare(title, "", documentStructure, selectedText, scope, instruction, conversation,
-                    properties.maxOutputTokens(), stream, generateTitle);
+                    outputLimit, stream, generateTitle, intent, writingContext);
         }
         if (documentStructure != null && prepared.estimatedInputTokens() > inputLimit - 1000) {
             documentStructure = null;
             prepared = provider.prepare(title, "", null, selectedText, scope, instruction, conversation,
-                    properties.maxOutputTokens(), stream, generateTitle);
+                    outputLimit, stream, generateTitle, intent, writingContext);
         }
         var context = DocumentAiContext.EMPTY;
         if (!documentText.isBlank() || savedStructure != null) {
@@ -67,14 +69,16 @@ public class AiUsageService {
                     inputLimit - prepared.estimatedInputTokens());
             if (!context.text().isEmpty()) {
                 prepared = provider.prepare(title, context.text(), documentStructure, selectedText, scope, instruction,
-                        conversation, properties.maxOutputTokens(), stream, generateTitle);
+                        conversation, outputLimit, stream, generateTitle, intent, writingContext);
             }
+        } else {
+            context = DocumentAiContext.selection(selectedText, scope, instruction);
         }
         Subject subject = subjectFor(owner);
         String guestIpId = owner.guestId() == null ? null : hashAddress(address);
         UUID requestId = idempotencyKey == null ? UUID.randomUUID() : idempotencyKey;
         var reservation = quotas.reserve(subject, guestIpId, requestId, documentId, prepared.model(),
-                prepared.estimatedInputTokens());
+                prepared.estimatedInputTokens(), autocomplete);
         return new Execution(prepared, reservation, context);
     }
 

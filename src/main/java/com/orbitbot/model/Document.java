@@ -45,6 +45,7 @@ public class Document {
     private Long deletedAt;
 
     @Column(length = 36) private String workspaceId;
+    @Column(nullable = false, length = 16) private String documentKind = "note";
     @Column(nullable = false, length = 40) private String contentFormat = "tiptap-html";
     @Column(nullable = false) private int formatVersion = 1;
     @JdbcTypeCode(SqlTypes.JSON) private Map<String, Object> contentJson;

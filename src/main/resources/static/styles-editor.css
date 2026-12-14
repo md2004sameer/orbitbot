@@ -1165,17 +1165,50 @@ kbd {
   background: color-mix(in srgb, var(--menu-bg) 80%, var(--block-surface));
 }
 
-.ai-assistant-context-option {
+.ai-assistant-request-options,
+.ai-assistant-chat-controls {
   display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 20px 0;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   color: var(--editor-body);
   font-size: 11px;
 }
 
-.ai-assistant-context-option[hidden],
+.ai-assistant-chat-controls {
+  flex: none;
+  align-items: center;
+  margin: 8px 20px 0;
+}
+
+.ai-assistant-request-options label,
+.ai-assistant-chat-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-assistant-request-options select,
+.ai-assistant-request-options button,
+.ai-assistant-chat-controls select,
+.ai-assistant-chat-controls button {
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--block-surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ai-assistant-chat-controls select {
+  max-width: 145px;
+}
+
+.ai-assistant-request-options button,
+.ai-assistant-chat-controls button {
+  cursor: pointer;
+}
+
 .ai-request-feedback[hidden],
 .ai-inline-request-actions[hidden] {
   display: none;
@@ -1439,6 +1472,23 @@ kbd {
 .ai-message-references ul {
   margin: 0;
   padding-inline-start: 16px;
+}
+
+.ai-message-references blockquote {
+  margin: 3px 0 6px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--line);
+  white-space: pre-wrap;
+}
+
+.ai-message-version {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ai-cited-block {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .ai-message-references a {

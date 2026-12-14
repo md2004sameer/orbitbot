@@ -62,9 +62,9 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=44" />
+    <link rel="stylesheet" href="/stylesdocs.css?v=60" />
     <script defer src="/vendor/analytics.js?v=1"></script>
-    <script defer src="/workspace-bootstrap.js?v=45"></script>
+    <script defer src="/workspace-bootstrap.js?v=60"></script>
   </head>
   <body>
     <div class="app-shell">
@@ -119,10 +119,9 @@
         </section>
 
         <div class="guest-notice" id="guest-notice">
-          <strong>Guest workspace</strong>
-          <p>Your notes are saved on the server and linked to this browser session.</p>
           <details>
-            <summary>How guest notes work</summary>
+            <summary><strong>Guest workspace</strong> · How it works</summary>
+            <p>Your notes are saved on the server and linked to this browser session.</p>
             <p>Local recovery copies stay in this browser for 30 days after your last edit. Clearing cookies or losing this session can leave you without access to guest notes.</p>
             <p>Create an account or log in to move your notes and Trash into your account and access them from other browsers.</p>
           </details>
@@ -223,7 +222,7 @@
           <div class="workspace-home" id="welcome-state" hidden>
             <div class="home-header">
               <div>
-                <p class="eyebrow">A little room to think</p>
+                <p class="eyebrow" id="home-greeting">A little room to think</p>
                 <h1>Your workspace</h1>
                 <p id="home-summary" class="home-summary">0 documents in your space</p>
               </div>
@@ -243,19 +242,51 @@
               <p class="welcome-copy">Write and format notes with autosave, AI-assisted editing, and version history. Export your work to PDF or Word. <a href="/landing.html">Explore OrbitBot’s features</a>.</p>
               <p class="keyboard-hint">Create a document with <kbd>⌘</kbd> <kbd>N</kbd></p>
             </div>
+            <div class="space-launch" id="space-launch">
+              <button type="button" id="ask-workspace">✦ Workspace AI</button>
+              <button type="button" id="my-tasks">My tasks</button>
+              <button type="button" data-capture title="Quick capture (Alt + N)">Quick capture</button>
+              <button type="button" id="space-search">Search workspace <kbd>⌘ K</kbd></button>
+            </div>
+            <div class="space-row" id="creation-tools">
+              <button type="button" id="new-project">＋ Project</button>
+              <button type="button" id="new-folder">＋ Folder</button>
+              <button type="button" id="new-template">Templates</button>
+            </div>
+            <section class="space-panel" id="project-panel" hidden>
+              <h2>Projects and folders</h2><div class="space-row"></div>
+            </section>
             <div id="home-collections" class="home-collections" hidden>
-              <section aria-labelledby="home-recent-title">
-                <h2 id="home-recent-title">Recently edited</h2>
-                <div id="home-recent" class="home-document-grid"></div>
-              </section>
-              <section aria-labelledby="home-favorites-title">
-                <h2 id="home-favorites-title">Favorites</h2>
-                <div id="home-favorites" class="home-document-grid"></div>
-              </section>
+              <div class="space-tools">
+                <div role="group" aria-label="Collection">
+                  <button type="button" data-collection="recent" aria-pressed="true">Recent</button>
+                  <button type="button" data-collection="all" aria-pressed="false">All documents</button>
+                  <button type="button" data-collection="favorites" aria-pressed="false">Favorites</button>
+                </div>
+                <div role="group" aria-label="View">
+                  <button type="button" data-view="grid" aria-pressed="true">Grid</button>
+                  <button type="button" data-view="list" aria-pressed="false">List</button>
+                </div>
+              </div>
+              <div id="home-recent" class="home-document-grid" aria-label="Recently edited"></div>
+              <div id="home-all" class="home-document-grid" aria-label="All documents" hidden></div>
+              <div id="home-favorites" class="home-document-grid" aria-label="Favorites" hidden></div>
             </div>
           </div>
 
           <article class="editor" id="editor" hidden>
+            <div class="page-tools">
+              <nav class="page-strip" aria-label="Open documents"></nav>
+              <nav class="breadcrumb" aria-label="Document path"></nav>
+              <div id="page-tools" class="space-row"></div>
+              <div class="space-row" id="writing-tools">
+                <button type="button" id="split-open">Split view</button>
+                <button type="button" id="link-note" title="Type [[ to find a note">Link note</button>
+                <button type="button" data-capture title="Quick capture (Alt + N)">Quick capture</button>
+                <button type="button" id="backlinks" hidden></button>
+              </div>
+              <section id="page-children" class="space-panel" hidden></section>
+            </div>
             <img id="document-cover" class="document-cover" alt="" hidden />
             <textarea
               class="title-input"
@@ -289,6 +320,19 @@
               </div>
             </div>
           </article>
+          <aside id="split-page" aria-label="Second document" hidden>
+            <div class="space-bar">
+              <h2></h2>
+              <button type="button" id="close-split" aria-label="Close split view">×</button>
+            </div>
+            <div class="space-row">
+              <button type="button" data-command="toggleBold">Bold</button>
+              <button type="button" data-command="toggleItalic">Italic</button>
+              <button type="button" data-command="undo">Undo</button>
+              <small role="status"></small>
+            </div>
+            <div id="split-content"></div>
+          </aside>
           <div class="formatting-toolbar" id="formatting-toolbar" role="toolbar" aria-label="Text formatting" aria-hidden="true" hidden>
             <div class="toolbar-group" role="group" aria-label="Text style">
               <button type="button" class="toolbar-button toolbar-heading" data-heading="1" title="Heading 1">H1</button>
@@ -402,8 +446,15 @@
                 <span class="ai-assistant-eyebrow">OrbitBot AI</span>
                 <h2>Writing partner</h2>
               </div>
+              <button type="button" id="ai-settings-open" aria-label="AI settings" title="Writing style and autocomplete">⚙</button>
               <button type="button" id="ai-assistant-close" aria-label="Close AI Assistant">×</button>
             </header>
+            <div class="ai-modes" role="group" aria-label="Assistant mode">
+              <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
+              <button type="button" data-mode="reply" aria-pressed="false">Ask</button>
+              <button type="button" data-mode="edit" aria-pressed="false">Edit</button>
+              <button type="button" data-mode="review" aria-pressed="false">Review</button>
+            </div>
             <div class="ai-assistant-context-row">
               <span class="ai-assistant-context" id="ai-assistant-context">Using this document</span>
               <button type="button" class="ai-checklist-action" id="ai-checklist-action" hidden>
@@ -411,34 +462,53 @@
               </button>
               <span class="ai-assistant-status" id="ai-assistant-status" role="status" aria-live="polite">Ready</span>
             </div>
-            <section class="ai-assistant-selection" id="ai-assistant-selection" aria-label="Selected text context" hidden>
-              <div class="ai-assistant-selection-heading">
-                <span>Replying to selected text</span>
-                <button type="button" id="ai-assistant-clear-selection">Clear</button>
-              </div>
-              <blockquote id="ai-assistant-selection-quote"></blockquote>
-              <div class="ai-assistant-selection-actions" aria-label="Suggested actions for selected text">
-                <button type="button" data-ai-selection-action="Explain the selected text in simple terms.">Explain</button>
-                <button type="button" data-ai-selection-action="Write a thoughtful reply to the selected text.">Generate a reply</button>
-                <button type="button" data-ai-selection-action="Suggest three alternative responses to the selected text.">Alternatives</button>
-              </div>
-            </section>
-            <label class="ai-assistant-context-option" id="ai-assistant-context-option" hidden>
-              <input type="checkbox" id="ai-assistant-include-document" />
-              Include document context
-            </label>
-            <p class="ai-assistant-usage" id="ai-assistant-usage" role="status">Loading AI usage…</p>
+            <div class="ai-assistant-chat-controls">
+              <label>
+                Chat
+                <select id="ai-assistant-chats"></select>
+              </label>
+              <button type="button" id="ai-assistant-new-chat">New chat</button>
+              <button type="button" id="ai-assistant-delete-chat" aria-label="Delete current chat" hidden>Delete</button>
+              <label><input type="checkbox" id="ai-assistant-save-chats" /> Save chats on this device</label>
+            </div>
             <div class="ai-assistant-thread">
+              <section class="ai-assistant-selection" id="ai-assistant-selection" aria-label="Selected text context" hidden>
+                <div class="ai-assistant-selection-heading">
+                  <span>Selected text</span>
+                  <button type="button" id="ai-assistant-clear-selection">Clear</button>
+                </div>
+                <blockquote id="ai-assistant-selection-quote"></blockquote>
+                <div class="ai-assistant-selection-actions" aria-label="Suggested actions for selected text">
+                  <button type="button" data-ai-intent="rewrite" data-ai-selection-action="Rewrite the selected text while preserving its meaning.">Rewrite selection</button>
+                  <button type="button" data-ai-intent="continue" data-ai-selection-action="Continue writing immediately after the selected passage. Match the existing tone.">Continue after selection</button>
+                  <button type="button" data-ai-intent="reply" data-ai-selection-action="Write a thoughtful reply to the selected text.">Generate a reply</button>
+                  <button type="button" data-ai-intent="reply" data-ai-selection-action="Explain the selected text in simple terms.">Explain</button>
+                  <button type="button" data-ai-intent="reply" data-ai-selection-action="Suggest three alternative responses to the selected text.">Alternatives</button>
+                </div>
+              </section>
+              <p class="ai-assistant-usage" id="ai-assistant-usage" role="status">Loading AI usage…</p>
+              <section id="ai-comments" aria-label="Pinned AI comments" hidden></section>
               <div class="ai-assistant-welcome" id="ai-assistant-welcome">
                 <h3>What would you like to work on?</h3>
                 <p>Ask a question or collaborate on a thoughtful edit. Changes are always yours to review.</p>
                 <div class="ai-assistant-actions" aria-label="Suggested prompts">
+                  <button type="button" id="ai-smart-action" data-ai-action=""></button>
                   <button type="button" data-ai-action="Smart format this document: detect document structure and convert unstructured text into a polished document with appropriate headings, short paragraphs, bulleted or numbered lists, interactive checklists, tables, code blocks and blockquotes when useful. Preserve every factual detail and create no unsupported content.">Smart formatting</button>
                   <button type="button" data-ai-action="Improve the clarity and flow of this document">Improve clarity</button>
                   <button type="button" data-ai-action="Fix grammar and preserve my tone">Fix grammar</button>
-                  <button type="button" data-ai-action="Summarize the key ideas in this document">Summarize</button>
+                  <button type="button" data-ai-intent="reply" data-ai-action="Summarize the key ideas in this document">Summarize</button>
                   <button type="button" data-ai-action="Make this document more concise without losing its main points">Make concise</button>
-                  <button type="button" data-ai-scope="cursor" data-ai-action="Continue writing from my cursor, matching the document's tone and context">Continue writing</button>
+                  <button type="button" data-ai-intent="continue" data-ai-action="Continue writing from here, matching the note's tone and context.">Continue writing</button>
+                  <button type="button" id="ai-assistant-meeting-notes" data-ai-intent="edit">Meeting notes to actions</button>
+                </div>
+                <div class="ai-assistant-actions" id="ai-specific-prompts" hidden>
+                  <button type="button" data-ai-intent="review" data-ai-action="Review grammar and clarity.">Grammar and clarity</button>
+                  <button type="button" data-ai-intent="review" data-ai-action="Flag conflicting statements and dates.">Find contradictions</button>
+                  <button type="button" data-ai-intent="review" data-ai-action="Find missing details without guessing them.">Missing details</button>
+                  <button type="button" data-ai-intent="review" data-ai-action="Look for repeated ideas or phrases.">Repetition</button>
+                  <button type="button" data-ai-intent="reply" data-ai-action="What are the main questions this note leaves open?">Open questions</button>
+                  <button type="button" data-ai-intent="reply" data-ai-action="List next steps supported by this note.">Next steps</button>
+                  <button type="button" data-ai-intent="reply" data-ai-action="Explain the main idea in plain language.">Explain simply</button>
                 </div>
               </div>
               <div class="ai-assistant-messages" id="ai-assistant-messages" aria-live="polite"></div>
@@ -452,12 +522,130 @@
               </div>
             </div>
             <form class="ai-assistant-form" id="ai-assistant-form">
+              <div class="ai-assistant-request-options">
+                <label>
+                  Action
+                  <select id="ai-assistant-intent">
+                    <option value="auto">Auto</option>
+                    <option value="edit">Suggest edits</option>
+                    <option value="review">Review</option>
+                    <option value="reply">Answer or reply</option>
+                    <option value="rewrite">Rewrite selection</option>
+                    <option value="continue">Continue writing</option>
+                  </select>
+                </label>
+                <label>
+                  Context
+                  <select id="ai-assistant-context-picker">
+                    <option value="document">Whole note</option>
+                    <option value="selected">Selection</option>
+                    <option value="section">Current section</option>
+                  </select>
+                </label>
+                <label><input type="checkbox" id="ai-assistant-include-chat" /> Include recent chat</label>
+              </div>
+              <div class="ai-message-actions ai-input-tools">
+                <button type="button" id="ai-mention" title="Reference another note">@ Note</button>
+                <button type="button" id="ai-voice" aria-pressed="false" title="Dictate a prompt using your browser’s speech service">Dictate</button>
+                <span id="ai-style-indicator" hidden>Style on</span>
+              </div>
+              <div class="ai-message-actions" id="ai-attachments" hidden></div>
+              <div id="ai-mention-results" aria-label="Reference notes" hidden></div>
               <textarea id="ai-assistant-input" rows="2" maxlength="4000" placeholder="Message OrbitBot AI…" aria-label="Message OrbitBot AI"></textarea>
               <button type="submit" id="ai-assistant-submit" aria-label="Send message" title="Send message">↑</button>
               <p class="ai-assistant-hint">Enter to send · Shift + Enter for a new line</p>
             </form>
           </aside>
         </section>
+        <div id="link-suggestions" class="space-results" hidden></div>
+        <dialog class="space-dialog" id="workspace-ai" aria-labelledby="workspace-ai-heading">
+          <div class="space-bar"><h2 id="workspace-ai-heading">Ask your workspace</h2><button type="button" data-dismiss aria-label="Close workspace AI">×</button></div>
+          <form class="space-form">
+            <fieldset>
+              <legend>Choose up to four notes</legend>
+              <p>The first note provides the main context. Each additional note shares an excerpt of up to 1,200 bytes. Long notes may be incomplete. Only selected sources go to AI when you ask.</p>
+              <div class="space-row"><input type="search" id="source-search" aria-label="Filter sources" placeholder="Find a note…" /><button type="button" id="select-week">Edited this week</button><button type="button" id="clear-sources">Clear</button></div>
+              <div id="ai-library"></div>
+              <div id="chosen-sources" class="space-row"></div>
+              <div class="space-row" id="suggested-sources"></div>
+              <div class="space-row" id="workspace-prompts"></div>
+              <label>Your question<textarea id="workspace-instruction" rows="3" maxlength="3000" required placeholder="What should I follow up on?"></textarea></label>
+            </fieldset>
+            <div class="space-bar">
+              <span role="status"></span>
+              <button type="button" id="stop-workspace-ai" hidden>Stop</button>
+              <button class="space-primary" type="submit" disabled>Ask AI</button>
+            </div>
+          </form>
+          <section id="workspace-answer" hidden>
+            <div class="space-bar"><h2>Answer</h2><button type="button" id="copy-workspace-answer">Copy</button></div>
+            <div id="answer-body"></div>
+            <h3>Open sources</h3>
+            <div id="answer-sources" class="space-row"></div>
+          </section>
+        </dialog>
+        <dialog class="space-dialog" id="note-picker" aria-labelledby="picker-heading">
+          <div class="space-bar"><h2 id="picker-heading"></h2><button type="button" data-dismiss aria-label="Close picker">×</button></div>
+          <div class="space-bar"><input type="search" aria-label="Filter documents" placeholder="Find a document…" /></div>
+          <div class="space-results"></div>
+        </dialog>
+        <dialog class="space-dialog" id="quick-capture" aria-labelledby="capture-heading">
+          <form class="space-form">
+            <div class="space-bar"><h2 id="capture-heading">Quick capture</h2><button type="button" data-dismiss aria-label="Cancel capture">×</button></div>
+            <label>Title (optional)<input maxlength="160" autocomplete="off" /></label>
+            <label>Note<textarea rows="6" required placeholder="Jot down an idea…" autofocus></textarea></label>
+            <button type="submit" class="space-primary">Save note</button>
+            <div role="alert"></div>
+          </form>
+        </dialog>
+        <dialog class="space-dialog" id="task-board" aria-labelledby="tasks-heading">
+          <div class="space-bar"><h2 id="tasks-heading">My tasks</h2><button type="button" data-dismiss aria-label="Close tasks">×</button></div>
+          <div class="space-row"></div>
+          <p role="status"></p>
+          <div id="task-list"></div>
+        </dialog>
+        <dialog class="space-dialog" id="space-create" aria-labelledby="creation-heading">
+          <form class="space-form">
+            <div class="space-bar"><h2 id="creation-heading"></h2><button type="button" data-dismiss aria-label="Cancel creation">×</button></div>
+            <div id="template-options" class="space-row"></div>
+            <div id="template-preview"></div>
+            <label>Name<input id="creation-name" maxlength="160" required autocomplete="off" /></label>
+            <label>Location<select id="creation-parent"></select></label>
+            <button type="submit" class="space-primary">Create</button>
+            <div role="alert"></div>
+          </form>
+        </dialog>
+        <dialog class="space-dialog" id="space-finder" aria-label="Search workspace">
+          <div class="space-bar"><input type="search" id="space-query" aria-label="Search notes" placeholder="Search titles and text…" autocomplete="off" /><button type="button" data-dismiss aria-label="Close search">×</button></div>
+          <div class="space-results"></div>
+        </dialog>
+        <dialog class="space-dialog" id="space-actions" aria-labelledby="space-action-title">
+          <div class="space-bar"><h2 id="space-action-title"></h2><button type="button" data-dismiss aria-label="Close actions">×</button></div>
+          <div class="space-results"></div>
+        </dialog>
+        <dialog class="workspace-dialog" id="ai-settings" aria-labelledby="ai-settings-title">
+          <form method="dialog">
+            <h2 id="ai-settings-title">Writing preferences</h2>
+            <label>Style instructions
+              <textarea id="ai-style" maxlength="500" rows="3" placeholder="Use concise sentences and British spelling."></textarea>
+            </label>
+            <label>Writing sample
+              <textarea id="ai-sample" maxlength="800" rows="4" placeholder="Paste a short example of your writing."></textarea>
+            </label>
+            <div class="ai-message-actions">
+              <button type="button" id="ai-use-sample">Use selected text</button>
+              <button type="button" id="ai-forget-style">Clear style</button>
+            </div>
+            <p>Saved on this device for this workspace. Style and sample are sent with manual AI requests.</p>
+            <label><input type="checkbox" id="ai-autocomplete" /> Suggest text as I type</label>
+            <p>After a pause, up to 800 characters of the current paragraph go to AI. Tab accepts and Esc dismisses. Suggestions use your daily requests.</p>
+            <p id="ai-completion-usage"></p>
+            <div class="ai-message-actions">
+              <button type="button" id="ai-settings-cancel">Cancel</button>
+              <button type="submit">Save preferences</button>
+            </div>
+          </form>
+        </dialog>
         <dialog class="workspace-dialog editor-insert-dialog" id="editor-insert-dialog" aria-labelledby="editor-insert-title">
           <div class="workspace-dialog-header"><h2 id="editor-insert-title">Insert image</h2><button type="button" data-close-insertion aria-label="Cancel insertion">×</button></div>
           <form id="editor-insert-form">

@@ -43,12 +43,19 @@ public class AiQuotaService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AiUsageLog reserve(Subject subject, String guestIpId, UUID requestId,
             String documentId, String model, int estimatedInputTokens) {
+        return reserve(subject, guestIpId, requestId, documentId, model, estimatedInputTokens, false);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AiUsageLog reserve(Subject subject, String guestIpId, UUID requestId,
+            String documentId, String model, int estimatedInputTokens, boolean autocomplete) {
         if (estimatedInputTokens > properties.maxInputTokens()) {
             throw new AiQuotaExceededException(INPUT_TOO_LARGE,
                     "This request exceeds the AI input limit. Use a shorter document or conversation.", null);
         }
-        int reservedTokens = estimatedInputTokens + properties.maxOutputTokens();
-        BigDecimal reservedCost = properties.estimatedCost(estimatedInputTokens, properties.maxOutputTokens());
+        int outputLimit = properties.outputLimit(autocomplete);
+        int reservedTokens = estimatedInputTokens + outputLimit;
+        BigDecimal reservedCost = properties.estimatedCost(estimatedInputTokens, outputLimit);
 
         dailyUsage.lockQuotas();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -59,6 +66,14 @@ public class AiQuotaService {
         List<Subject> limitedSubjects = subjects(subject, guestIpId);
         for (Subject limited : limitedSubjects) {
             checkLimits(limited, reservedTokens, now);
+        }
+        if (autocomplete) {
+            if (remainingCompletions(subject, now) <= 0) {
+                throw new AiQuotaExceededException(DAILY_REQUEST_LIMIT,
+                        "Autocomplete is paused until 00:00 UTC.", nextReset(now));
+            }
+            // Only count attempts here. Normal subject and global rows handle token settlement.
+            dailyUsage.reserve(completionCounter(subject), now.toLocalDate(), now, 0, BigDecimal.ZERO);
         }
         AiDailyUsage global = dailyUsage.find(AiDailyUsage.GLOBAL, now.toLocalDate());
         if (global.costUsed().add(global.costReserved()).add(reservedCost).compareTo(properties.dailyBudgetUsd()) > 0) {
@@ -143,7 +158,17 @@ public class AiQuotaService {
         }
         return new AiUsageResponse(subject.type() == SubjectType.GUEST ? "guest" : "registered",
                 limits.dailyRequests(), Math.max(0, remainingRequests), limits.dailyTokens(),
-                Math.max(0, remainingTokens), nextReset(now).toInstant());
+                Math.max(0, remainingTokens), nextReset(now).toInstant(),
+                Math.max(0, Math.min(remainingRequests, remainingCompletions(subject, now))));
+    }
+
+    private Subject completionCounter(Subject subject) {
+        return new Subject(SubjectType.AUTOCOMPLETE, subject.type().name() + "-" + subject.id());
+    }
+
+    private int remainingCompletions(Subject subject, OffsetDateTime now) {
+        int limit = Math.max(1, limitsFor(subject).dailyRequests() / 5);
+        return limit - dailyUsage.find(completionCounter(subject), now.toLocalDate()).requestCount();
     }
 
     private Limits limitsFor(Subject subject) {
@@ -151,7 +176,7 @@ public class AiQuotaService {
             case ACCOUNT -> properties.registered();
             case GUEST -> properties.guest();
             case GUEST_IP -> properties.guestIp();
-            case GLOBAL -> throw new IllegalArgumentException("Global usage has a spending budget");
+            case GLOBAL, AUTOCOMPLETE -> throw new IllegalArgumentException("Expected a user or IP quota");
         };
     }
 

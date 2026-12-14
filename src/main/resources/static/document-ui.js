@@ -81,7 +81,7 @@ export function createDocumentUi({
     elements.breadcrumbTrail.replaceChildren();
     const workspace = document.createElement("button");
     workspace.type = "button";
-    workspace.setAttribute("aria-label", "Workspace home");
+    workspace.setAttribute("aria-label", "Return to workspace");
     workspace.addEventListener("click", onGoHome);
     workspace.className = "breadcrumb-root";
     workspace.textContent = "Workspace";
@@ -347,7 +347,7 @@ export function createDocumentUi({
     const icon = document.createElement("span");
     icon.className = "document-item-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.textContent = documentEntry.icon || (documentEntry.favorite ? "★" : "✳");
+    icon.textContent = documentEntry.icon || ({ folder: "▱", project: "◈" })[documentEntry.kind] || "▤";
 
     const copy = document.createElement("span");
     copy.className = "document-item-copy";
@@ -699,7 +699,7 @@ export function createDocumentUi({
     elements.focusToggle.disabled = !hasDocument;
     elements.widePageToggle.disabled = !hasDocument;
     document.querySelector("#workspace-home").setAttribute("aria-current", hasDocument ? "false" : "page");
-    elements.documentActions.classList.toggle("disabled", !hasDocument);
+    elements.documentActions.hidden = !hasDocument;
 
     if (!activeDocument) {
       document.querySelector("#document-cover").hidden = true;

@@ -4,6 +4,7 @@ const SAVE_DELAY = 650;
 export function createDocumentController({
   elements,
   getDocuments,
+  getWorkspaceId,
   setDocuments,
   getActiveDocumentId,
   setActiveDocumentId,
@@ -20,7 +21,7 @@ export function createDocumentController({
     request,
     saveLocalDraft,
   } = documentStorage;
-  let saveTimer = null;
+  const saveTimers = new Map();
   let saveQueue = Promise.resolve();
   let documentOpenRequest = 0;
 
@@ -60,21 +61,28 @@ export function createDocumentController({
     if (!activeDocument) return;
     const title = elements.title.value;
     if (title || activeDocument.title !== "Untitled") activeDocument.title = title;
-    activeDocument.content = getEditorUi().editor.getHTML();
-    activeDocument.contentJson = getEditorUi().editor.getJSON();
-    activeDocument.updatedAt = Date.now();
-    activeDocument.pendingSync = true;
-    pendingDocumentIds.add(activeDocument.id);
-    rememberDraft(activeDocument);
+    recordEdit(activeDocument, getEditorUi().editor);
     documentUi.showDocumentOutline(activeDocument);
     elements.date.textContent = `Last edited ${documentUi.formatDate(activeDocument.updatedAt)}`;
+  }
+
+  function recordEdit(entry, editor) {
+    if (!getDocuments().includes(entry)) return;
+    entry.content = editor.getHTML();
+    entry.contentJson = editor.getJSON();
+    entry.updatedAt = Date.now();
+    entry.pendingSync = true;
+    pendingDocumentIds.add(entry.id);
+    rememberDraft(entry);
+    window.clearTimeout(saveTimers.get(entry.id));
+    saveTimers.set(entry.id, window.setTimeout(() => void saveDocument(entry.id), SAVE_DELAY));
     documentUi.renderList();
     refreshSaveStatus();
-    window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => void saveDocument(activeDocument.id), SAVE_DELAY);
   }
 
   async function saveDocument(documentId) {
+    window.clearTimeout(saveTimers.get(documentId));
+    saveTimers.delete(documentId);
     const operation = saveQueue.then(async () => {
       const current = getDocuments().find((entry) => entry.id === documentId);
       if (!current || !pendingDocumentIds.has(documentId)) return true;
@@ -127,7 +135,6 @@ export function createDocumentController({
   }
 
   async function flushSave() {
-    window.clearTimeout(saveTimer);
     const activeDocumentId = getActiveDocumentId();
     if (!activeDocumentId) return true;
     const synced = await saveDocument(activeDocumentId);
@@ -135,24 +142,22 @@ export function createDocumentController({
   }
 
   async function prepareNavigation() {
-    window.clearTimeout(saveTimer);
-    const activeDocumentId = getActiveDocumentId();
-    if (!activeDocumentId || !pendingDocumentIds.has(activeDocumentId)) return true;
-    if (locallySavedIds.has(activeDocumentId)) {
-      void saveDocument(activeDocumentId);
-      return true;
+    for (const id of [...pendingDocumentIds]) {
+      if (locallySavedIds.has(id)) void saveDocument(id);
+      else if (!(await saveDocument(id))) return false;
     }
-    return flushSave();
+    return true;
   }
 
   async function syncPendingChanges() {
-    window.clearTimeout(saveTimer);
     for (const id of [...pendingDocumentIds]) await saveDocument(id);
     refreshSaveStatus();
     return pendingDocumentIds.size === 0;
   }
 
   function resetSyncState() {
+    for (const timer of saveTimers.values()) window.clearTimeout(timer);
+    saveTimers.clear();
     pendingDocumentIds.clear();
     conflictedDocumentIds.clear();
     locallySavedIds.clear();
@@ -185,6 +190,8 @@ export function createDocumentController({
     ++documentOpenRequest;
     resetSyncState();
     setDocuments([]); setActiveDocumentId(null);
+    // Close the secondary editor before waiting for the next session to load.
+    documentUi.renderList();
   }
 
   async function resolveConflicts() {
@@ -290,22 +297,28 @@ export function createDocumentController({
     return true;
   }
 
-  async function createDocument() {
+  async function createDocument(options, open = true) {
     if (!elements.workspaceLoading.hidden || !elements.workspaceError.hidden) {
       return;
     }
-    if (!(await flushSave())) {
-      return;
-    }
+    const workspace = getWorkspaceId();
+    if (open && !(await flushSave())) return;
     try {
-      const createdDocument = await request(API_URL, { method: "POST" });
-      getDocuments().unshift(createdDocument);
+      const createdDocument = await request(API_URL, { method: "POST", body: options && JSON.stringify(options) });
+      if (workspace !== getWorkspaceId()) return;
+      if (!getDocuments().some(entry => entry.id === createdDocument.id)) getDocuments().unshift(createdDocument);
+      if (!open) {
+        documentUi.renderList();
+        return createdDocument;
+      }
+      ++documentOpenRequest;
       setActiveDocumentId(createdDocument.id);
       elements.search.value = "";
       documentUi.renderEditor();
       documentUi.renderList();
       elements.title.focus();
       refreshSaveStatus();
+      return createdDocument;
     } catch (error) {
       showToast("Couldn't create a document. Please try again.");
       console.error("Unable to create document:", error);
@@ -595,6 +608,7 @@ export function createDocumentController({
     renameDocument,
     saveDocument,
     scheduleSave,
+    recordEdit,
     shareWithWhatsApp,
     toggleFavorite,
     showHome,

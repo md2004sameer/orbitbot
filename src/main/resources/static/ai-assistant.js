@@ -1,13 +1,40 @@
+import { action, createComposer, suggestPrompt } from "./ai-composer.js?v=1";
+import { createComments } from "./ai-comments.js?v=1";
+import { createCompletion } from "./ai-completion.js?v=1";
+import { showDifference, wordDiff } from "./ai-word-diff.js?v=1";
 import { AllSelection, closeHistory, TextSelection } from "./vendor/editor.js?v=34";
-import { createAiInlineReview } from "./ai-inline-review.js?v=35";
+import { createAiInlineReview, mapAiRange } from "./ai-inline-review.js?v=37";
 import { aiOperationRegistry, editorCommands } from "./editor-commands.js?v=32";
-import { applyAiOperations, createAiImage, normalizeAiOperation, previewAiOperations } from "./ai-editor-operations.js?v=4";
+import { aiOperationTargetChanged, applyAiOperations, createAiImage, normalizeAiOperation, previewAiOperations } from "./ai-editor-operations.js?v=6";
+import { createAiChatHistory } from "./ai-chat-history.js?v=1";
 
 const selectionInstructions = {
   improve: "Improve the clarity and flow of the selected text while preserving its meaning and tone.",
   shorten: "Shorten the selected text while preserving its main points.",
 };
+const meetingNotesInstruction = [
+  "Turn these meeting notes into a Decisions section and an Action items section.",
+  "Keep each decision faithful to the notes. List only agreed actions.",
+  "Include the owner and deadline for each action when the notes explicitly give them.",
+  "Use Markdown task items (- [ ]) for action items. If no decisions or actions are recorded, say so in the relevant section.",
+  "Propose a single insert_content edit at document_end with both sections. Keep the original notes.",
+].join(" ");
 const markdownImage = /^!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)$/iu;
+const politeLeadIn = /^(?:(?:can|could|would|will) you\s+)?(?:please[,\s]+)?/iu;
+const rewriteInstruction = /^(?:rewrite|rephrase|replace|shorten)\b/iu;
+const continueInstruction = /^(?:keep writing\b|carry on writing\b|continue(?:\s+(?:writing|from|after|this|it|the (?:draft|paragraph|story|note))\b|\s*[.!?]?$))/iu;
+const replyInstruction = /^(?:reply\b|respond to\b|(?:draft|write|generate)\s+(?:\w+\s+){0,3}(?:reply|response)\b)/iu;
+const actionLabels = { reply: "Answer or reply", rewrite: "Rewrite selection", continue: "Continue writing" };
+
+function matchesIntent(intent, action, kind, content, anchor) {
+  if (intent === "reply") return false;
+  if (intent === "review") return !action && Boolean(anchor);
+  if (intent === "rewrite") return action ? action === "replace_text" && kind === "selection" : Boolean(anchor);
+  if (intent === "continue") {
+    return Boolean(content?.trim()) && (action ? action === "insert_content" && kind === "cursor" : anchor === "");
+  }
+  return true;
+}
 
 function rangeText(doc, { from, to }) {
   return doc.textBetween(from, to, "\n", (node) => node.type.name === "hardBreak" ? "\n" : "\ufffc");
@@ -399,7 +426,7 @@ function renderMarkdownNode(parent, node) {
   parent.append(element);
 }
 
-function replaceText(transaction, { range: { from, to }, replacement, format = "markdown" }) {
+function replaceText(transaction, { range: { from, to }, replacement, format = "markdown", continuation = false }) {
   const parsed = format === "markdown" ? parseMarkdown(transaction.doc.type.schema, replacement) : null;
   if (parsed?.hasBlocks && parsed.nodes.length) {
     const { nodes: structured } = parsed;
@@ -416,17 +443,27 @@ function replaceText(transaction, { range: { from, to }, replacement, format = "
       const blocks = [];
       if (before.content.size > 0) blocks.push(before);
       blocks.push(...structured);
+      const afterInsertion = blockStart + blocks.reduce((size, node) => size + node.nodeSize, 0);
       if (after.content.size > 0) blocks.push(after);
       if (blocks.length) transaction.replaceWith(blockStart, blockEnd, blocks);
-      return;
+      return afterInsertion;
     }
     transaction.replaceWith(from, to, structured);
     return;
   }
-  const lines = replacement.split("\n");
   let start = transaction.doc.resolve(from);
   let end = transaction.doc.resolve(to);
   const inline = parsed?.nodes.length === 1 && parsed.nodes[0].isTextblock ? parsed.nodes[0].content : null;
+  let leading = "";
+  let trailing = "";
+  if (continuation && from === to && start.parent.isTextblock) {
+    const inserted = inline ? inline.textBetween(0, inline.size) : replacement;
+    const before = start.parent.textBetween(Math.max(0, start.parentOffset - 2), start.parentOffset);
+    const after = start.parent.textBetween(start.parentOffset, start.parentOffset + Math.min(2, start.parent.content.size - start.parentOffset));
+    if (/[\p{L}\p{N}\p{M}.!?,;:)]$/u.test(before) && /^[\p{L}\p{N}\p{M}]/u.test(inserted)) leading = " ";
+    if (/[\p{L}\p{N}\p{M}.!?,;:)]$/u.test(inserted) && /^[\p{L}\p{N}\p{M}]/u.test(after)) trailing = " ";
+  }
+  const lines = `${leading}${replacement}${trailing}`.split("\n");
   if (inline) {
     const block = start.depth === 0 ? start.nodeAfter : null;
     if (block?.isTextblock && block.nodeSize === to - from) {
@@ -440,6 +477,8 @@ function replaceText(transaction, { range: { from, to }, replacement, format = "
     const marks = start.pos === end.pos ? start.marks() : start.marksAcross(end);
     const content = inline.content.map((node) => node.isText && !node.marks.length && marks?.length
       ? node.mark(marks) : node);
+    if (leading) content.unshift(transaction.doc.type.schema.text(leading, marks));
+    if (trailing) content.push(transaction.doc.type.schema.text(trailing, marks));
     transaction.replaceWith(start.pos, end.pos, content);
     return;
   }
@@ -447,10 +486,11 @@ function replaceText(transaction, { range: { from, to }, replacement, format = "
   const schema = transaction.doc.type.schema;
   const marks = from === to ? start.marks() : start.marksAcross(end);
   if (lines.length === 1 || !start.parent.type.contentMatch.matchType(hardBreak)) {
+    const text = `${leading}${replacement}${trailing}`;
     if (replacement && start.parent.isTextblock && start.sameParent(end)) {
-      transaction.replaceWith(from, to, schema.text(replacement, marks));
+      transaction.replaceWith(from, to, schema.text(text, marks));
     } else {
-      transaction.insertText(replacement, from, to);
+      transaction.insertText(text, from, to);
     }
     return;
   }
@@ -481,7 +521,9 @@ export function createAiAssistant({
   elements,
   editor,
   documentStorage,
+  getDocuments,
   getActiveDocument,
+  getWorkspaceId,
   prepareAiRequest = async () => true,
   getDocumentTitle = () => "",
   setDocumentTitle = () => {},
@@ -498,15 +540,20 @@ export function createAiAssistant({
   const button = elements.aiAssistantButton;
   const closeButton = elements.aiAssistantClose;
   const clearSelectionButton = elements.aiAssistantClearSelection;
-  const contextOption = panel.querySelector("#ai-assistant-context-option");
-  const includeDocument = panel.querySelector("#ai-assistant-include-document");
+  const contextPicker = panel.querySelector("#ai-assistant-context-picker");
+  const intentPicker = panel.querySelector("#ai-assistant-intent");
+  const includeChat = panel.querySelector("#ai-assistant-include-chat");
+  const chatPicker = panel.querySelector("#ai-assistant-chats");
+  const newChat = panel.querySelector("#ai-assistant-new-chat");
+  const deleteChat = panel.querySelector("#ai-assistant-delete-chat");
+  const saveChats = panel.querySelector("#ai-assistant-save-chats");
   const form = elements.aiAssistantForm;
   const submit = elements.aiAssistantSubmit;
   const status = elements.aiAssistantStatus;
   const checklistAction = panel.querySelector("#ai-checklist-action");
   const usageStatus = panel.querySelector("#ai-assistant-usage");
   const welcome = elements.aiAssistantWelcome;
-  const messageHistory = new Map();
+  const chatHistory = createAiChatHistory(showToast);
   const editStatus = document.querySelector("#ai-edit-status");
   const quickButtons = elements.toolbar.querySelectorAll("[data-ai-edit], [data-ai-tone]");
   const tone = elements.toolbar.querySelector("[data-ai-tone]");
@@ -518,7 +565,9 @@ export function createAiAssistant({
   let scopeText = "";
   let selectionRange = null;
   let scopeDocument = null;
+  let capturedSelection = null;
   let contextDocumentId = activeDocumentId();
+  let contextWorkspaceId = getWorkspaceId();
   let requestPending = false;
   let requestGeneration = 0;
   let activeRequest = null;
@@ -528,6 +577,8 @@ export function createAiAssistant({
   let usageGeneration = 0;
   let usageResetTimer;
   let pendingOperations = [];
+  let reviewRequest = null;
+  let staleTextRequest = null;
   let compoundUndo = null;
 
   const review = createAiInlineReview(editor, {
@@ -536,10 +587,98 @@ export function createAiAssistant({
     undo: undoEdit,
     renderStructure: (element, text) => renderMarkdownText(element, text, editor.state.schema),
   });
+  const thread = panel.querySelector(".ai-assistant-thread");
+  const composer = createComposer({ panel, input, getWorkspaceId, getDocuments, activeDocumentId, captureSelection, showToast });
+  const completion = createCompletion({
+    editor, getDocument, prepareAiRequest, request: documentStorage.request, usage: renderUsage, showToast,
+    enabled: () => composer.autocomplete() && panel.hidden && !requestPending
+      && !review.current().changes.length && !pendingOperations.length && !review.current().undo,
+  });
+
+  function jump(range) {
+    close();
+    editor.chain().setTextSelection(range).scrollIntoView().focus().run();
+  }
+
+  const comments = createComments({
+    editor, container: panel.querySelector("#ai-comments"), getWorkspaceId, activeDocumentId, showToast, jump,
+  });
+  const modes = panel.querySelectorAll(".ai-modes button");
+  const modeCopy = {
+    auto: ["What would you like to work on?", "Ask a question or suggest an edit. You review changes before applying them."],
+    reply: ["Ask about your writing", "Get an answer in chat. Use @ to compare this with another note."],
+    edit: ["What should change?", "Describe an edit, then accept or reject each suggestion."],
+    review: ["Review your writing", "Press Enter for a full review of the chosen context, or choose a focus below."],
+  };
+  function showPrompts(mode) {
+    const [heading, description] = modeCopy[mode];
+    welcome.querySelector("h3").textContent = heading;
+    welcome.querySelector("p").textContent = description;
+    const specific = welcome.querySelector("#ai-specific-prompts");
+    specific.hidden = !["reply", "review"].includes(mode);
+    for (const button of welcome.querySelectorAll("button")) {
+      const intent = button.dataset.aiIntent || "edit";
+      button.hidden = mode !== "auto" && mode !== (intent === "continue" ? "edit" : intent);
+    }
+  }
+
+  let useIntentOnce = false;
+  function setIntent(intent, temporary = false) {
+    intentPicker.value = intent;
+    useIntentOnce = temporary;
+    const mode = ["continue", "rewrite"].includes(intent) ? "edit" : intent;
+    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    if (intent === "review" && scope === "cursor") return setScope("document");
+    intentPicker.parentElement.hidden = !["selected", "section"].includes(scope) && mode !== "edit";
+    showPrompts(mode);
+    submit.setAttribute("aria-label", intent === "review" ? "Run review" : "Send message");
+    submit.title = intent === "review" ? "Run review" : "Send message";
+    input.placeholder = ({
+      review: "Enter to review, or describe what to check…",
+      edit: "Describe the changes you want…",
+      reply: "Ask a question about your writing…",
+    })[intent] || (scope === "selected" ? "Ask about or reply to this text…" : "Message OrbitBot AI…");
+  }
+  for (const button of modes) button.onclick = () => {
+    setIntent(button.dataset.mode);
+    input.focus();
+  };
+  intentPicker.onchange = () => setIntent(intentPicker.value);
   let panelChanges = review.current().changes;
-  editor.on("transaction", () => {
+  editor.on("transaction", ({ transaction, appendedTransactions = [] }) => {
+    const contentTransactions = [transaction, ...appendedTransactions].filter((entry) => entry.docChanged);
+    const trackedRequests = new Set([
+      activeRequest, reviewRequest, failedRequest, staleTextRequest,
+      ...panelChanges.map((change) => change.request),
+    ]);
+    for (const request of trackedRequests) {
+      if (!request) continue;
+      for (const entry of contentTransactions) {
+        if (request.mappedRange) request.mappedRange = mapAiRange(request.mappedRange, entry);
+        if (request.refreshRange) {
+          const { from, to } = request.refreshRange;
+          const start = entry.mapping.map(from, from === to ? 1 : -1);
+          request.refreshRange = { from: start, to: Math.max(start, entry.mapping.map(to, 1)) };
+        }
+      }
+    }
     const changes = review.current().changes;
-    if (panelChanges !== changes) paintProposals();
+    if (contentTransactions.length && panelChanges !== changes) {
+      const resolved = review.resolved(transaction);
+      const stale = panelChanges.find((change) => !resolved?.has(change.id)
+        && !changes.some(({ id }) => id === change.id));
+      if (stale) staleTextRequest = stale.request;
+    }
+    if ((contentTransactions.length && pendingOperations.length) || panelChanges !== changes) paintProposals();
+  });
+
+  editor.on("selectionUpdate", () => {
+    if (panel.hidden || !editor.isFocused) return;
+    const selection = captureSelection();
+    if (!selection) return;
+    capturedSelection = selection;
+    contextPicker.querySelector('[value="selected"]').disabled = false;
+    if (contextPicker.value === "selected") setScope("selected", selection.text, selection.range);
   });
 
   function updateReview(values) {
@@ -551,6 +690,7 @@ export function createAiAssistant({
     submit.disabled = pending;
     submit.textContent = pending ? "…" : "↑";
     for (const control of quickButtons) control.disabled = pending;
+    for (const control of [chatPicker, newChat, deleteChat]) control.disabled = pending;
     paintRequestActions();
   }
 
@@ -583,8 +723,7 @@ export function createAiAssistant({
     container.querySelector("[data-ai-stop]").addEventListener("click", stopRequest);
     container.querySelector("[data-ai-retry]").addEventListener("click", () => {
       if (!failedRequest) return;
-      const { instruction, target, inline, conversation } = failedRequest;
-      void submitInstruction(instruction, target, inline, conversation);
+      regenerate(failedRequest);
     });
   }
 
@@ -597,30 +736,69 @@ export function createAiAssistant({
   }
 
   function currentHistory() {
-    const id = activeDocumentId();
-    if (!id) return [];
-    if (!messageHistory.has(id)) messageHistory.set(id, []);
-    return messageHistory.get(id);
+    return currentChats().thread.messages;
+  }
+
+  function currentChats() {
+    return chatHistory.current(getWorkspaceId(), activeDocumentId());
+  }
+
+  function paintChatControls() {
+    const session = currentChats();
+    chatPicker.replaceChildren();
+    for (const thread of session.threads) {
+      const option = document.createElement("option");
+      option.value = thread.id;
+      option.textContent = thread.messages.find(({ role }) => role === "user")?.content.trim().slice(0, 64)
+        || "Untitled chat";
+      option.selected = thread === session.thread;
+      chatPicker.append(option);
+    }
+    deleteChat.hidden = session.thread.messages.length === 0;
+    saveChats.checked = session.saving;
+    saveChats.disabled = !session.key;
+  }
+
+  function refreshAfterChatChange() {
+    composer.reset();
+    failedRequest = null;
+    reviewRequest = null;
+    staleTextRequest = null;
+    pendingOperations = [];
+    requestError.textContent = "";
+    input.value = "";
+    includeChat.checked = false;
+    setIntent("auto");
+    panel.classList.remove("has-error");
+    updateStatus("Ready");
+    updateReview({ changes: [], progress: null });
+    paintRequestActions();
+    renderHistory();
+    input.focus();
   }
 
   function renderHistory() {
+    const smart = panel.querySelector("#ai-smart-action");
+    [smart.textContent, smart.dataset.aiAction, smart.dataset.aiIntent] = suggestPrompt(editor.state.doc, getDocumentTitle());
+    showPrompts(panel.querySelector('.ai-modes [aria-pressed="true"]').dataset.mode);
     messages.replaceChildren();
     const history = currentHistory();
     welcome.hidden = history.length > 0;
     for (const entry of history) appendMessage(entry.role, entry.content, false, entry.details);
-    messages.scrollTop = messages.scrollHeight;
+    paintChatControls();
+    thread.scrollTop = history.length ? thread.scrollHeight : 0;
     paintProposals();
   }
 
-  function setScope(nextScope, text = "", range = null) {
+  function setScope(nextScope, text = "", range = null, chosenContext = nextScope) {
     scope = nextScope;
     scopeText = text;
     selectionRange = range;
     scopeDocument = editor.state.doc;
     const hasSelectedText = scope === "selected" && Boolean(text);
     selectionContext.hidden = !hasSelectedText;
-    contextOption.hidden = !["selected", "section"].includes(scope);
-    includeDocument.checked = false;
+    contextPicker.value = chosenContext === "cursor" ? "document" : chosenContext;
+    contextPicker.querySelector('[value="selected"]').disabled = !capturedSelection;
     if (hasSelectedText) {
       selectionQuote.textContent = text.length > 500 ? `${text.slice(0, 497)}…` : text;
       selectionQuote.title = text;
@@ -628,8 +806,10 @@ export function createAiAssistant({
       selectionQuote.textContent = "";
       selectionQuote.removeAttribute("title");
     }
-    input.placeholder = hasSelectedText ? "Ask about or reply to this text…" : "Message OrbitBot AI…";
-    context.textContent = scope === "selected"
+    setIntent(intentPicker.value, useIntentOnce);
+    context.textContent = chosenContext === "document" && ["selected", "section"].includes(scope)
+      ? "Using this document to help with the excerpt"
+      : scope === "selected"
       ? "Using selected text"
       : scope === "section"
         ? "Using the current paragraph"
@@ -641,7 +821,10 @@ export function createAiAssistant({
 
   function open(nextScope = "document", text = "", range = null, instruction = "") {
     if (!activeDocumentId()) return;
+    completion.cancel();
     contextDocumentId = activeDocumentId();
+    if (instruction || nextScope === "cursor") setIntent("auto");
+    capturedSelection = nextScope === "selected" ? { text, range, doc: editor.state.doc } : captureSelection();
     setScope(nextScope, text, range);
     renderHistory();
     panel.hidden = false;
@@ -652,6 +835,7 @@ export function createAiAssistant({
   }
 
   function close() {
+    composer.stopVoice();
     panel.hidden = true;
     usageGeneration += 1;
     window.clearTimeout(usageResetTimer);
@@ -660,6 +844,7 @@ export function createAiAssistant({
   }
 
   function renderUsage(usage) {
+    completion.setUsage(usage);
     window.clearTimeout(usageResetTimer);
     if (panel.hidden) return;
     usageStatus.textContent = `${usage.remainingRequests} of ${usage.dailyRequestLimit} daily AI requests remaining · Resets at 00:00 UTC`;
@@ -709,6 +894,12 @@ export function createAiAssistant({
         insert.addEventListener("click", () => insertReply(text, details.insertion));
         actions.append(insert);
       }
+      if (details?.earlierVersion) {
+        const version = document.createElement("p");
+        version.className = "ai-message-version";
+        version.textContent = "Based on an earlier version";
+        message.append(version);
+      }
       if (details?.limitedContext || details?.sources?.length) {
         const references = document.createElement("div");
         references.className = "ai-message-references";
@@ -716,6 +907,17 @@ export function createAiAssistant({
           const note = document.createElement("p");
           note.textContent = "Based on excerpts from this document.";
           references.append(note);
+          if (details.sectionsUsed?.length) {
+            const sections = document.createElement("p");
+            sections.textContent = "Sections consulted";
+            const names = document.createElement("ul");
+            for (const label of details.sectionsUsed) {
+              const item = document.createElement("li");
+              item.textContent = label;
+              names.append(item);
+            }
+            references.append(sections, names);
+          }
         }
         if (details.sources.length) {
           const list = document.createElement("ul");
@@ -730,11 +932,51 @@ export function createAiAssistant({
               jumpToSource(source);
             });
             item.append(link);
+            if (source.quote) {
+              const quote = document.createElement("blockquote");
+              quote.textContent = source.quote;
+              item.append(quote);
+            }
             list.append(item);
           }
           references.append(list);
         }
         message.append(references);
+      }
+      if (details?.referenceNames?.length) {
+        const references = document.createElement("small");
+        references.className = "ai-message-references";
+        references.textContent = "Reference excerpts · " + details.referenceNames.join(" · ");
+        message.append(references);
+      }
+      const selected = details?.retry?.target;
+      if (details?.followUp && selected?.scope === "selected" && selected.range
+          && selected.doc === editor.state.doc && isTextRange(editor.state.doc, selected.range)) {
+        actions.append(action("Pin comment", () => {
+          if (selected.doc !== editor.state.doc) return showToast("The selection changed. Ask again to pin a comment.");
+          comments.pin({ range: selected.range, anchor: selected.text, summary: text });
+        }));
+      }
+      if (details?.followUp && text.length <= 10000) {
+        const followUps = document.createElement("div");
+        followUps.className = "ai-message-actions ai-follow-ups";
+        for (const [label, instruction] of [
+          ["Shorter", "Shorten this answer while preserving its key points."],
+          ["Expand", "Expand this answer with useful detail without inventing facts."],
+          ["Simplify", "Explain this answer in simpler language."],
+        ]) {
+          followUps.append(action(label, () => submitInstruction(instruction, {
+            scope: "selected", text, intent: "reply", answerOnly: true,
+          })));
+        }
+        message.append(followUps);
+      }
+      if (details?.retry && details.retry.doc === editor.state.doc) {
+        actions.append(action("Try again", () => {
+          if (details.retry.doc !== editor.state.doc) return showToast("The document changed. Send a new request.");
+          const { instruction, target, conversation } = details.retry;
+          void submitInstruction(instruction, target, false, conversation);
+        }));
       }
       message.append(actions);
     } else {
@@ -745,15 +987,42 @@ export function createAiAssistant({
     }
     messages.append(message);
     if (save) {
-      const history = currentHistory();
-      history.push({ role, content: text, details });
-      if (history.length > 20) history.splice(0, history.length - 20);
+      chatHistory.append(currentChats(), { role, content: text, details });
+      paintChatControls();
     }
-    messages.scrollTop = messages.scrollHeight;
+    thread.scrollTop = thread.scrollHeight;
     welcome.hidden = true;
   }
 
   function jumpToSource(source) {
+    if (source.quote) {
+      const matches = [];
+      editor.state.doc.descendants((node, position) => {
+        if (source.blockId && node.attrs.blockId !== source.blockId) return;
+        const inset = node.isTextblock ? 1 : 0;
+        if (!source.blockId && !node.isTextblock) return;
+        const from = position + inset;
+        const to = position + node.nodeSize - inset;
+        const text = rangeText(editor.state.doc, { from, to });
+        for (let index = text.indexOf(source.quote); index !== -1; index = text.indexOf(source.quote, index + 1)) {
+          matches.push({ position, range: node.isTextblock
+            ? { from: from + index, to: from + index + source.quote.length }
+            : null });
+        }
+        return false;
+      });
+      if (matches.length !== 1) {
+        showToast("This passage has changed or occurs more than once.");
+        return;
+      }
+      const [{ position, range }] = matches;
+      close();
+      if (range) editor.commands.setTextSelection(range);
+      else updateReview({ source: { from: position, to: position + editor.state.doc.nodeAt(position).nodeSize } });
+      editor.view.focus();
+      editor.view.nodeDOM(position)?.scrollIntoView({ block: "center" });
+      return;
+    }
     const byLabel = [];
     let exactPosition = null;
     editor.state.doc.descendants((node, position) => {
@@ -848,16 +1117,26 @@ export function createAiAssistant({
     return requestSelection && rangeText(doc, requestSelection) === anchor ? requestSelection : null;
   }
 
-  function renderProposals(changes, requestScope, requestSelection) {
+  function renderProposals(changes, requestScope, requestSelection, request) {
+    const reviewing = request.target.intent === "review";
     const proposed = [];
     for (const change of changes) {
-      const replacement = change.replacement.replace(/\r\n?/gu, "\n");
-      if (change.anchor === replacement || replacement.includes("\ufffc")) continue;
+      const value = reviewing && !change.replacement?.trim() ? change.anchor : change.replacement;
+      const replacement = value.replace(/\r\n?/gu, "\n");
+      if ((!reviewing && change.anchor === replacement) || replacement.includes("\ufffc")) continue;
       const parsed = parseMarkdown(editor.state.doc.type.schema, replacement);
       const range = exactRangeFor(change, requestScope, requestSelection);
       if (!range || proposed.some((entry) => overlaps(entry.range, range))) continue;
-      const kind = parsed.hasBlocks || change.kind === "structure" ? "structure" : "content";
-      proposed.push({ ...change, kind, replacement, range, id: ++nextChangeId });
+      const kind = !reviewing && (parsed.hasBlocks || change.kind === "structure") ? "structure" : "content";
+      proposed.push({
+        ...change, kind, replacement, range, request,
+        words: kind === "content" && change.anchor && replacement && isTextRange(editor.state.doc, range)
+          ? wordDiff(change.anchor, replacement) : null,
+        commentOnly: reviewing && change.anchor === replacement,
+        category: reviewing ? change.summary?.match(/^(Grammar|Clarity|Repetition|Inconsistency|Missing detail)/iu)?.[0] || "Review" : null,
+        format: reviewing ? "text" : "markdown",
+        continuation: request.target.intent === "continue", id: ++nextChangeId,
+      });
     }
     if (proposed.length) {
       const remaining = review.current().changes.filter((entry) =>
@@ -871,6 +1150,23 @@ export function createAiAssistant({
     proposals.replaceChildren();
     const reviewable = panelChanges = review.current().changes;
     const operationCount = pendingOperations.length;
+    const staleOperations = new Set(pendingOperations
+      .filter((operation) => aiOperationTargetChanged(editor.state.doc, operation, getDocumentTitle()))
+      .map(({ id }) => id));
+    const regenerateRequest = staleOperations.size ? reviewRequest : staleTextRequest;
+    if (regenerateRequest) {
+      const regenerateButton = document.createElement("button");
+      regenerateButton.type = "button";
+      regenerateButton.textContent = "Regenerate for current text";
+      regenerateButton.disabled = requestPending;
+      regenerateButton.addEventListener("click", () => regenerate(regenerateRequest));
+      const notice = document.createElement("div");
+      notice.className = "ai-review-controls";
+      const label = document.createElement("span");
+      label.textContent = "The target passage changed.";
+      notice.append(label, regenerateButton);
+      proposals.append(notice);
+    }
     if (!reviewable.length && !operationCount) return;
     const heading = document.createElement("div");
     heading.className = "ai-review-heading";
@@ -887,6 +1183,7 @@ export function createAiAssistant({
     const acceptAll = document.createElement("button");
     acceptAll.type = "button";
     acceptAll.textContent = "Accept all";
+    acceptAll.disabled = staleOperations.size > 0 || (!operationCount && reviewable.every(change => change.commentOnly));
     acceptAll.addEventListener("click", acceptAllChanges);
     const rejectAll = document.createElement("button");
     rejectAll.type = "button";
@@ -898,6 +1195,22 @@ export function createAiAssistant({
     allActions.append(acceptAll, rejectAll);
     heading.append(headingCopy, allActions);
     proposals.append(heading);
+    const categories = new Map();
+    for (const { category } of reviewable) {
+      if (category) categories.set(category, (categories.get(category) || 0) + 1);
+    }
+    if (categories.size) {
+      label.textContent = "REVIEW";
+      title.textContent = proposalCount === 1 ? "1 finding" : proposalCount + " findings";
+      const counts = document.createElement("div");
+      counts.className = "ai-category-counts";
+      for (const [name, count] of categories) {
+        const tag = document.createElement("span");
+        tag.textContent = name + " · " + count;
+        counts.append(tag);
+      }
+      proposals.append(counts);
+    }
     let operationPreviews;
     if (operationCount) {
       try {
@@ -917,7 +1230,7 @@ export function createAiAssistant({
       summary.textContent = change.summary || "Suggested edit";
       const kind = document.createElement("span");
       kind.className = "ai-review-kind";
-      kind.textContent = change.kind === "structure" ? "Structural formatting" : "Content edit";
+      kind.textContent = change.continuation ? "Continuation" : change.kind === "structure" ? "Structural formatting" : "Content edit";
       const removed = document.createElement("div");
       removed.className = "ai-review-removed";
       removed.textContent = change.anchor || "Add at selection";
@@ -939,7 +1252,26 @@ export function createAiAssistant({
       reject.type = "button";
       reject.textContent = "Reject";
       reject.addEventListener("click", () => rejectChanges([change.id]));
+      if (change.category) {
+        kind.textContent = change.category;
+        summary.textContent = summary.textContent.replace(/^(Grammar|Clarity|Repetition|Inconsistency|Missing detail)\s*[-:–—]\s*/iu, "");
+      }
+      if (change.commentOnly) {
+        removed.className = "ai-review-quote";
+        inserted.hidden = true;
+        accept.hidden = true;
+        reject.textContent = "Dismiss";
+      } else if (change.anchor && (change.kind === "content" || change.format === "text")) {
+        removed.hidden = true;
+        showDifference(inserted, change.anchor, change.replacement, change.words);
+      }
       controls.append(accept, reject);
+      if (change.anchor) {
+        controls.append(action("Show passage", () => jump(change.range)));
+        if (isTextRange(editor.state.doc, change.range)) {
+          controls.append(action("Pin comment", () => comments.pin(change)));
+        }
+      }
       card.append(kind, summary, removed, inserted, controls);
       proposals.append(card);
     }
@@ -951,8 +1283,10 @@ export function createAiAssistant({
       summary.textContent = operation.summary || aiOperationRegistry[operation.action].title;
       const kind = document.createElement("span");
       kind.className = "ai-review-kind";
-      kind.textContent = aiOperationRegistry[operation.action].category === "writing"
-        ? "Content edit" : "Structural formatting";
+      const intent = operation.request.target.intent;
+      kind.textContent = intent === "continue" ? "Continuation"
+        : intent === "rewrite" ? "Rewrite selection"
+          : aiOperationRegistry[operation.action].category === "writing" ? "Content edit" : "Structural formatting";
       const details = document.createElement("div");
       details.className = "ai-review-inserted";
       if (["insert_content", "replace_text"].includes(operation.action) && operation.content && operation.format !== "text") {
@@ -967,6 +1301,13 @@ export function createAiAssistant({
         preview.className = "ai-structure-preview";
         for (const node of previewNodes) renderMarkdownNode(preview, node);
         details.append(preview);
+      }
+      if (operation.action === "replace_text") {
+        const before = operation.target.kind === "selection"
+          ? rangeText(operation.requestDoc, operation.requestSelection) : operation.target.anchor;
+        if (before && (operation.format === "text" || !parseMarkdown(editor.state.schema, operation.content).hasBlocks)) {
+          showDifference(details, before, operation.content);
+        }
       }
       const target = operationTargetPreview(operation);
       if (target) {
@@ -983,6 +1324,7 @@ export function createAiAssistant({
       accept.type = "button";
       accept.textContent = "Accept";
       accept.addEventListener("click", () => acceptOperations([operation.id]));
+      accept.disabled = staleOperations.has(operation.id);
       const reject = document.createElement("button");
       reject.type = "button";
       reject.textContent = "Reject";
@@ -991,7 +1333,8 @@ export function createAiAssistant({
       card.append(details, controls);
       proposals.append(card);
     }
-    messages.scrollTop = messages.scrollHeight;
+    if (categories.size) thread.scrollTop += heading.getBoundingClientRect().top - thread.getBoundingClientRect().top - 4;
+    else thread.scrollTop = thread.scrollHeight;
   }
 
   function describeOperation(operation) {
@@ -1019,6 +1362,10 @@ export function createAiAssistant({
   }
 
   function operationTargetPreview(operation) {
+    if (operation.target.kind === "cursor") {
+      return operation.requestSelection.from === operation.requestSelection.to
+        ? "Insert at the original cursor" : "Insert after the selected passage";
+    }
     if (operation.target.kind === "selection") {
       return operation.requestSelection
         ? rangeText(operation.requestDoc, operation.requestSelection).trim().slice(0, 160) : "";
@@ -1037,12 +1384,12 @@ export function createAiAssistant({
     return destination ? `${preview} → ${operation.target.position === "after" ? "after" : "before"} ${destination}` : preview;
   }
 
-  function renderOperationProposals(values, requestSelection, requestDoc, requestScope, requestTitle) {
+  function renderOperationProposals(values, requestSelection, requestDoc, requestScope, requestTitle, request) {
     const proposed = [];
     for (const value of values) {
       const operation = normalizeAiOperation(value, ++nextChangeId);
       if (!operation) return 0;
-      proposed.push({ ...operation, requestSelection, requestDoc, requestScope, requestTitle });
+      proposed.push({ ...operation, requestSelection, requestDoc, requestScope, requestTitle, request });
     }
     if (proposed.length) {
       pendingOperations = proposed;
@@ -1061,7 +1408,7 @@ export function createAiAssistant({
 
   function acceptChanges(ids, inline = false) {
     if (contextDocumentId !== activeDocumentId()) return;
-    const changes = review.current().changes.filter((change) => ids.includes(change.id))
+    const changes = review.current().changes.filter((change) => !change.commentOnly && ids.includes(change.id))
       .sort((first, second) => second.range.from - first.range.from);
     if (!changes.length) return;
 
@@ -1073,8 +1420,9 @@ export function createAiAssistant({
     }
 
     const transaction = closeHistory(state.tr);
+    let continuationPosition;
     try {
-      for (const change of changes) replaceText(transaction, change);
+      for (const change of changes) continuationPosition = replaceText(transaction, change);
       transaction.doc.check();
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
@@ -1085,7 +1433,9 @@ export function createAiAssistant({
       total + countTaskItems(parseMarkdown(state.doc.type.schema, change.replacement).nodes), 0);
     const position = transaction.mapping.map(changes.at(-1).range.to, 1);
     const start = transaction.mapping.map(changes.at(-1).range.from, -1);
-    transaction.setSelection(TextSelection.near(transaction.doc.resolve(inline ? position : start))).scrollIntoView();
+    const continuing = changes.every((change) => change.continuation);
+    const caret = transaction.doc.resolve(continuing ? continuationPosition ?? position : inline ? position : start);
+    transaction.setSelection(TextSelection.near(caret, continuing ? -1 : 1)).scrollIntoView();
     editor.view.dispatch(review.update(transaction, {
       resolved: new Set(ids),
       undo: { position, id: ++nextChangeId },
@@ -1123,6 +1473,7 @@ export function createAiAssistant({
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       showToast(`No changes were applied. ${error.message}`);
+      paintProposals();
       return;
     }
     compoundUndo = undo;
@@ -1135,9 +1486,12 @@ export function createAiAssistant({
     });
     paintProposals();
     const { doc, tr, selection } = editor.state;
-    const position = undo.beforeDoc.content.findDiffStart(doc.content) ?? selection.from;
+    const continuing = operations.every((operation) => operation.request.target.intent === "continue");
+    const position = continuing
+      ? undo.continuationPosition ?? selection.from
+      : undo.beforeDoc.content.findDiffStart(doc.content) ?? selection.from;
     const location = doc.resolve(position);
-    tr.setSelection(TextSelection.near(location)).scrollIntoView();
+    tr.setSelection(TextSelection.near(location, continuing ? -1 : 1)).scrollIntoView();
     editor.view.dispatch(review.update(tr, {
       undo: { position: location.depth ? location.after(1) : position, id: ++nextChangeId },
     }));
@@ -1198,7 +1552,7 @@ export function createAiAssistant({
   }
 
   function acceptAllChanges() {
-    acceptChanges(review.current().changes.map((change) => change.id));
+    acceptChanges(review.current().changes.filter(change => !change.commentOnly).map(change => change.id));
     acceptOperations(pendingOperations.map((operation) => operation.id));
   }
 
@@ -1236,16 +1590,53 @@ export function createAiAssistant({
     return { scope: "selected", text, range, doc };
   }
 
+  function captureSection(position) {
+    const { doc } = editor.state;
+    const headings = [];
+    doc.forEach((node, offset) => {
+      if (node.type.name === "heading") headings.push({ offset, level: node.attrs.level });
+    });
+    const heading = headings.findLast((entry) => entry.offset < position);
+    const resolved = doc.resolve(position);
+    if (!heading && !resolved.parent.isTextblock) return null;
+    const next = heading && headings.find((entry) => entry.offset > heading.offset && entry.level <= heading.level);
+    const range = heading
+      ? { from: heading.offset, to: next?.offset ?? doc.content.size }
+      : { from: resolved.start(), to: resolved.end() };
+    const text = rangeText(doc, range);
+    return text.trim() ? { range, text, doc } : null;
+  }
+
+  function regenerate(request) {
+    const { instruction, target, inline, conversation, refreshRange } = request;
+    const { doc } = editor.state;
+    let freshTarget = { ...target, doc };
+    if (refreshRange) {
+      const text = target.scope === "cursor" ? "" : rangeText(doc, refreshRange);
+      if ((target.scope === "cursor" && !isTextRange(doc, refreshRange))
+          || (target.scope !== "cursor" && !text.trim())) {
+        showToast("Select the new target passage and send the original instruction again.");
+        if (!panel.hidden) {
+          input.value = instruction;
+          input.focus();
+        }
+        return;
+      }
+      freshTarget = { ...freshTarget, range: refreshRange, text };
+    }
+    void submitInstruction(instruction, freshTarget, inline, conversation);
+  }
+
   async function submitInstruction(instruction, target, inline = false, retryConversation = null) {
     const activeDocument = getDocument();
     if (!activeDocument || !instruction.trim() || requestPending) return;
-    const { scope: requestScope, text: requestText, range: selectedRange, includeContext = false } = target;
+    const { scope: requestScope, text: requestText, range: selectedRange, includeContext = false, intent = "auto" } = target;
     const selectionOnly = ["selected", "section"].includes(requestScope) && !includeContext;
     const requestDocumentId = activeDocument.id;
     const startingDoc = editor.state.doc;
     const startingTitle = getDocumentTitle();
-    const canAcceptSuggestedTitle = !startingTitle.trim()
-      || startingTitle.trim().toLocaleLowerCase() === "untitled";
+    const canAcceptSuggestedTitle = intent === "auto"
+      && (!startingTitle.trim() || startingTitle.trim().toLocaleLowerCase() === "untitled");
     const requestSelection = selectedRange ?? { from: editor.state.selection.head, to: editor.state.selection.head };
     const reportError = (message) => {
       if (inline) {
@@ -1262,15 +1653,19 @@ export function createAiAssistant({
     requestError.textContent = "";
     if ((selectedRange && !startingDoc.eq(target.doc)) || requestText.length > 10000) {
       reportError(requestText.length > 10000
-        ? "Select up to 10,000 characters for an AI edit."
+        ? "This excerpt exceeds 10,000 characters. Select a smaller passage or choose Whole note."
         : "The text changed. Select it and request a new edit.");
       return;
     }
     const generation = ++requestGeneration;
-    const conversation = retryConversation ?? (inline || selectionOnly ? [] : currentHistory().slice(-8)
+    const conversation = retryConversation ?? (!target.includeChat ? [] : currentHistory().slice(-8)
       .map(({ role, content }) => ({ role, content: content.slice(0, 4000) })));
     const controller = new AbortController();
-    activeRequest = { controller, instruction, target, inline, conversation };
+    const request = {
+      controller, instruction, target, inline, conversation, mappedRange: requestSelection, refreshRange: selectedRange,
+    };
+    completion.cancel();
+    activeRequest = request;
     if (inline) {
       const end = startingDoc.resolve(requestSelection.to);
       const cursor = TextSelection.between(end, end, -1);
@@ -1279,7 +1674,11 @@ export function createAiAssistant({
       editStatus.textContent = "Preparing an edit.";
     } else if (!retryConversation) {
       appendMessage("user", instruction);
-      input.value = "";
+      if (!target.answerOnly) {
+        input.value = "";
+        composer.reset();
+        if (useIntentOnce || ["continue", "rewrite"].includes(intentPicker.value)) setIntent("auto");
+      }
     }
     setRequestPending(true);
     panel.classList.remove("has-error");
@@ -1296,7 +1695,9 @@ export function createAiAssistant({
         throw new Error("The text changed. Select it and request a new edit.");
       }
       updateStatus("Thinking…", true);
-      const structure = editorStructure(startingDoc, requestSelection, getAiPreferences(), currentDocument.revision, selectionOnly);
+      const sentRevision = currentDocument.revision;
+      const structure = target.answerOnly ? undefined
+        : editorStructure(startingDoc, requestSelection, getAiPreferences(), sentRevision, selectionOnly);
       const data = await documentStorage.request(
         `/api/documents/${encodeURIComponent(requestDocumentId)}/ai`,
         {
@@ -1312,7 +1713,7 @@ export function createAiAssistant({
             }
             if (!preview.isConnected) messages.append(preview);
             preview.textContent = answer;
-            messages.scrollTop = messages.scrollHeight;
+            thread.scrollTop = thread.scrollHeight;
           },
           headers: window.crypto.randomUUID ? { "Idempotency-Key": window.crypto.randomUUID() } : {},
           body: JSON.stringify({
@@ -1320,8 +1721,12 @@ export function createAiAssistant({
             selectedText: ["document", "cursor"].includes(requestScope) ? null : requestText,
             [selectionOnly ? "selectedStructure" : "structure"]: structure,
             includeDocumentContext: includeContext,
+            referenceIds: target.referenceIds?.length ? target.referenceIds : undefined,
+            ...composer.style(),
+            includeConversation: Boolean(target.includeChat),
             scope: requestScope,
-            revision: currentDocument.revision,
+            intent,
+            revision: sentRevision,
             conversation,
           }),
         },
@@ -1331,28 +1736,51 @@ export function createAiAssistant({
         usageGeneration += 1;
         renderUsage(data.usage);
       }
-      if (!editor.state.doc.eq(startingDoc)) {
-        throw new Error("The text changed. Select it and request a new edit.");
-      }
-      if (data.revision != null && data.revision !== currentDocument.revision) {
+      const earlierVersion = !editor.state.doc.eq(startingDoc) || getDocumentTitle() !== startingTitle
+        || getDocument()?.revision !== sentRevision;
+      if (data.revision != null && data.revision !== sentRevision) {
         throw new Error("The document changed. Select the text and request a new edit.");
+      }
+      const operations = data.operations ?? [];
+      const changes = data.changes ?? [];
+      if (data.intentMismatch || operations.some(({ action, target: proposedTarget, content }) =>
+        !matchesIntent(intent, action, proposedTarget?.kind, content))
+        || changes.some(({ anchor, replacement }) => !matchesIntent(intent, null, null, replacement, anchor))) {
+        throw new Error(`The AI returned a different type of result. Retry ${actionLabels[intent] ?? "your request"}.`);
+      }
+      if (["rewrite", "continue"].includes(intent) && !operations.length && !changes.length) {
+        throw new Error(intent === "rewrite"
+          ? "The AI did not produce a replacement. Retry Rewrite selection."
+          : "The AI did not produce a continuation. Retry Continue writing.");
       }
       const suggestedTitle = typeof data.suggestedTitle === "string"
         ? data.suggestedTitle.replace(/\s+/gu, " ").trim().slice(0, 160)
         : "";
-      const hasTitleProposal = data.operations?.some(({ action }) => action === "set_document_title");
-      if (canAcceptSuggestedTitle && getDocumentTitle() === startingTitle && suggestedTitle && !hasTitleProposal) {
+      const hasTitleProposal = operations.some(({ action }) => action === "set_document_title");
+      if (!earlierVersion && canAcceptSuggestedTitle && suggestedTitle && !hasTitleProposal) {
         setDocumentTitle(suggestedTitle);
       }
-      const operationCount = data.operations?.length
-        ? renderOperationProposals(data.operations, requestSelection, startingDoc, requestScope, startingTitle) : 0;
-      let changeCount = 0;
-      if (!data.operations?.length && data.changes?.length) {
-        pendingOperations = [];
-        changeCount = renderProposals(data.changes, requestScope, selectedRange);
+      if (operations.length || changes.length) {
+        reviewRequest = request;
+        staleTextRequest = null;
       }
-      if (inline && operationCount && panel.hidden) {
-        open(requestScope, requestText, requestSelection);
+      const operationCount = operations.length
+        ? renderOperationProposals(operations, requestSelection, startingDoc, requestScope, startingTitle, request) : 0;
+      let changeCount = 0;
+      if (!operations.length && changes.length) {
+        pendingOperations = [];
+        if (!earlierVersion || (selectedRange && request.mappedRange)) {
+          const range = request.mappedRange;
+          changeCount = intent === "continue"
+            ? renderProposals(changes, "cursor", { from: range.to, to: range.to }, request)
+            : renderProposals(changes, requestScope, selectedRange ? range : null, request);
+        } else {
+          staleTextRequest = request;
+          paintProposals();
+        }
+      }
+      if (inline && (operationCount || staleTextRequest === request) && panel.hidden) {
+        open();
       }
       const count = changeCount + operationCount;
       if (!inline) {
@@ -1361,19 +1789,26 @@ export function createAiAssistant({
           const end = startingDoc.resolve(selectedRange.to);
           blockId = (end.depth ? end.node(1) : end.nodeBefore)?.attrs.blockId;
         }
-        const insertion = data.answer?.trim() && !count ? { documentId: requestDocumentId, blockId } : null;
-        appendMessage("assistant", data.answer || "I couldn't generate a response.", true, {
-          insertion, sources: data.sources ?? [], limitedContext: data.limitedContext,
+        const hasEdits = Boolean(operations.length || changes.length);
+        const insertion = data.answer?.trim() && !hasEdits && !earlierVersion ? { documentId: requestDocumentId, blockId } : null;
+        const answer = data.answer || (count ? "Review the proposed edit below." : "I couldn't generate a response.");
+        appendMessage("assistant", answer, true, {
+          referenceNames: target.referenceIds?.map(id => getDocuments().find(note => note.id === id)?.title || "Untitled"),
+          followUp: !hasEdits, retry: { instruction, target, conversation, doc: startingDoc },
+          insertion, sources: data.sources ?? [], limitedContext: data.limitedContext, sectionsUsed: data.sectionsUsed,
+          earlierVersion: earlierVersion && !hasEdits,
         });
       }
       if (count) {
         editStatus.textContent = count === 1 ? "One edit ready for review." : `${count} edits ready for review.`;
+      } else if (staleTextRequest === request) {
+        editStatus.textContent = "The target passage changed. Regenerate the edit.";
       } else if (inline) {
         editStatus.textContent = "";
         showToast("No edit was suggested for this selection.");
-      } else if (data.operations?.length) {
+      } else if (operations.length) {
         reportError("The proposed edit could not be validated. Try a more specific request.");
-      } else if (data.changes?.length) {
+      } else if (changes.length) {
         reportError("Please select the text you want to edit and ask again.");
       }
     } catch (error) {
@@ -1388,6 +1823,7 @@ export function createAiAssistant({
       if (generation === requestGeneration) {
         activeRequest = null;
         setRequestPending(false);
+        paintProposals();
         if (review.current().progress !== null) updateReview({ progress: null });
         if (!panel.classList.contains("has-error")) updateStatus("Ready");
       }
@@ -1395,9 +1831,49 @@ export function createAiAssistant({
   }
 
   function submitFromInput() {
-    void submitInstruction(input.value, {
-      scope, text: scopeText, range: selectionRange, doc: scopeDocument, includeContext: includeDocument.checked,
-    });
+    const instruction = input.value.trim() || (intentPicker.value === "review"
+      ? "Check grammar, clarity, repetition, conflicting statements and missing details." : "");
+    if (!instruction || requestPending) return;
+    let intent = intentPicker.value;
+    if (intent === "auto") {
+      const command = instruction.replace(politeLeadIn, "");
+      const rewrite = rewriteInstruction.test(command);
+      const continuing = continueInstruction.test(command);
+      if ((rewrite && /\band (?:then )?(?:continue|keep) writing\b/iu.test(command))
+          || (continuing && /\band (?:then )?(?:rewrite|replace|rephrase)\b/iu.test(command))) {
+        showToast("Choose Rewrite selection to replace the passage or Continue writing to add after it.");
+        intentPicker.focus();
+        return;
+      }
+      if (continuing) intent = "continue";
+      else if (replyInstruction.test(command)) intent = "reply";
+      else if (rewrite && (["selected", "section"].includes(scope) || /\bselected (?:text|passage|sentence|paragraph)\b/iu.test(command))) {
+        intent = "rewrite";
+      }
+    }
+    let target = {
+      scope, text: scopeText, range: selectionRange, doc: scopeDocument,
+      includeContext: contextPicker.value === "document" && ["selected", "section"].includes(scope),
+      includeChat: includeChat.checked, intent, referenceIds: composer.references(),
+    };
+    if (intent === "rewrite" && (!target.range || target.range.from === target.range.to)) {
+      const selection = captureSelection();
+      if (!selection) {
+        showToast("Select the passage you want to rewrite.");
+        return;
+      }
+      target = { ...target, ...selection, includeContext: contextPicker.value === "document" };
+    }
+    if (intent === "continue" && !target.range) {
+      const { doc, selection } = editor.state;
+      const point = TextSelection.near(doc.resolve(selection.to), -1);
+      if (!(point instanceof TextSelection)) {
+        showToast("Place the cursor where you want to continue writing.");
+        return;
+      }
+      target = { ...target, scope: "cursor", range: { from: point.from, to: point.from }, doc };
+    }
+    void submitInstruction(instruction, target);
   }
 
   function runSelectionEdit(instruction) {
@@ -1406,7 +1882,7 @@ export function createAiAssistant({
       showToast("Select the text you want to edit.");
       return;
     }
-    void submitInstruction(instruction, target, true);
+    void submitInstruction(instruction, { ...target, intent: "rewrite" }, true);
   }
 
   for (const button of elements.toolbar.querySelectorAll("[data-ai-edit]")) {
@@ -1420,27 +1896,71 @@ export function createAiAssistant({
   });
 
   closeButton.addEventListener("click", close);
+  newChat.addEventListener("click", () => {
+    chatHistory.select(currentChats());
+    refreshAfterChatChange();
+  });
+  chatPicker.addEventListener("change", () => {
+    chatHistory.select(currentChats(), chatPicker.value);
+    refreshAfterChatChange();
+  });
+  deleteChat.addEventListener("click", () => {
+    chatHistory.remove(currentChats());
+    refreshAfterChatChange();
+  });
+  saveChats.addEventListener("change", () => {
+    chatHistory.setSaving(currentChats(), saveChats.checked);
+    paintChatControls();
+  });
   clearSelectionButton.addEventListener("click", () => {
+    capturedSelection = null;
+    setIntent("auto");
     setScope("document");
+    input.focus();
+  });
+  contextPicker.addEventListener("change", () => {
+    if (contextPicker.value === "document") {
+      if (scopeDocument?.eq(editor.state.doc)) setScope(scope, scopeText, selectionRange, "document");
+      else setScope("document");
+      return;
+    }
+    if (contextPicker.value === "selected") {
+      if (capturedSelection?.doc.eq(editor.state.doc)) {
+        setScope("selected", capturedSelection.text, capturedSelection.range);
+        return;
+      }
+      showToast("Select text in the note to use it as context.");
+      capturedSelection = null;
+    } else {
+      const fallback = editor.state.selection.head;
+      const position = scopeDocument?.eq(editor.state.doc) ? selectionRange?.from ?? fallback : fallback;
+      const section = captureSection(position);
+      if (section) {
+        setScope("section", section.text, section.range);
+        return;
+      }
+      showToast("Place the cursor in a section with text.");
+    }
+    setScope("document");
+  });
+  panel.querySelector("#ai-assistant-meeting-notes").addEventListener("click", () => {
+    setScope("document");
+    setIntent("edit", true);
+    input.value = meetingNotesInstruction;
     input.focus();
   });
   button.addEventListener("click", () => panel.hidden ? open() : close());
   selectionContext.querySelectorAll("[data-ai-selection-action]").forEach((action) => {
     action.addEventListener("click", () => {
+      setIntent(action.dataset.aiIntent, useIntentOnce || action.dataset.aiIntent !== intentPicker.value);
       input.value = action.dataset.aiSelectionAction;
       input.focus();
     });
   });
   elements.aiAssistantPanel.querySelectorAll("[data-ai-action]").forEach((action) => {
     action.addEventListener("click", () => {
-      if (action.dataset.aiScope === "cursor") {
-        const { from } = editor.state.selection;
-        if (!isTextRange(editor.state.doc, { from, to: from })) {
-          showToast("Place the cursor inside a text block first.");
-          return;
-        }
-        setScope("cursor", "", { from, to: from });
-      }
+      const intent = action.dataset.aiIntent ?? "edit";
+      setIntent(intent, useIntentOnce || intent !== intentPicker.value);
       input.value = action.dataset.aiAction;
       input.focus();
     });
@@ -1522,7 +2042,8 @@ export function createAiAssistant({
   });
 
   function setDocumentContext(documentId, documentReplaced) {
-    if (contextDocumentId === documentId && !documentReplaced) return;
+    const workspaceId = getWorkspaceId();
+    if (contextWorkspaceId === workspaceId && contextDocumentId === documentId && !documentReplaced) return;
     requestGeneration += 1;
     activeRequest?.controller.abort();
     activeRequest = null;
@@ -1530,15 +2051,25 @@ export function createAiAssistant({
     requestError.textContent = "";
     window.clearTimeout(botCommandTimer);
     contextDocumentId = documentId;
+    contextWorkspaceId = workspaceId;
+    completion.cancel();
+    composer.reset();
+    composer.loadPreferences();
+    comments.load();
     if (!panel.hidden && documentId) refreshUsage();
     if (!documentReplaced) updateReview({ changes: [], progress: null, undo: null });
     pendingOperations = [];
+    reviewRequest = null;
+    staleTextRequest = null;
     compoundUndo = null;
     paintProposals();
     setRequestPending(false);
     editStatus.textContent = "";
     panel.classList.remove("is-working", "has-error");
     input.value = "";
+    capturedSelection = null;
+    includeChat.checked = false;
+    setIntent("auto");
     setScope("document");
     renderHistory();
     panel.classList.remove("has-error");

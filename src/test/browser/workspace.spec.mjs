@@ -134,7 +134,8 @@ test('untitled notes display a placeholder and export using the first line witho
   const legacyNote = await mutate(page, 'POST', '/api/documents', { content: '<p>Legacy note</p>' });
   expect(legacyNote.title).toBe('Untitled');
   await page.reload();
-  const recentNote = page.locator('#home-recent').getByRole('button', { name: 'Open document: Untitled', exact: true });
+  const recentNote = page.locator(`#home-recent [data-document-id="${legacyNote.id}"] .home-document-open`);
+  await expect(recentNote).toHaveAccessibleName('Open document: Legacy note');
   await recentNote.click();
 
   const title = page.getByRole('textbox', { name: 'Document title', exact: true });
@@ -162,6 +163,7 @@ test('untitled notes display a placeholder and export using the first line witho
   const stored = await (await page.request.get(`/api/documents/${legacyNote.id}`)).json();
   expect(stored.title).toBe('');
   await page.reload();
+  await expect(recentNote).toHaveAccessibleName('Open document: First draft idea');
   await recentNote.click();
   await expect(title).toHaveValue('');
   await expect(body).toContainText('More detail goes here.');
@@ -299,11 +301,32 @@ test('history cannot reopen an account document after logout', async ({ page }) 
   await page.locator('#account-name-input').fill('Navigation tester');
   await page.locator('#account-email-input').fill(`navigation-${Date.now()}@example.test`);
   await page.locator('#account-password-input').fill('NavigationTestPass123!');
+  const login = page.waitForResponse('**/api/auth/login');
   await page.locator('#account-submit').click();
+  expect((await login).status()).toBe(204);
   await expect(page.locator('#account-dialog')).not.toBeVisible();
+  await expect(page.locator('.tiptap-content')).toHaveText('Private account writing.');
+  await page.keyboard.press('Alt+n');
+  await page.locator('#quick-capture textarea').fill('Private second note.');
+  await page.locator('#quick-capture [type=submit]').click();
+  await page.locator('#split-open').click();
+  await page.locator('#note-picker .space-results button').click();
+  await expect(page.locator('#split-content')).toContainText('Private second note.');
   await openNavigation(page);
   await page.locator('#account-menu-trigger').click();
-  await page.locator('#account-logout').click();
+  let resumeSession;
+  const paused = new Promise(resolve => { resumeSession = resolve; });
+  await page.route('**/api/auth/session', async route => {
+    await paused;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await page.locator('#account-logout').click();
+    await expect(page.locator('#workspace-loading')).toBeVisible();
+    await expect(page.locator('#split-page')).toBeHidden();
+    await expect(page.locator('#split-page')).not.toContainText('Private second note.');
+  } finally { resumeSession(); }
+  await expect(page.locator('#workspace-loading')).toBeHidden();
   await expect(page.locator('#home-summary')).toHaveText('0 documents in your space');
   await page.goBack();
   await expect(page.locator('#welcome-state')).toBeVisible();
@@ -778,7 +801,9 @@ test('slow signup prevents duplicate submissions and login can be retried after 
   await expect(page.locator('#account-mode-toggle')).toBeDisabled();
   await expect(page.locator('#account-form')).toHaveAttribute('aria-busy', 'true');
   await page.locator('#account-form').dispatchEvent('submit');
+  const login = page.waitForResponse('**/api/auth/login');
   releaseSignup();
+  expect((await login).status()).toBe(204);
   await expect(page.locator('#account-dialog')).not.toBeVisible();
   expect(signupRequests).toBe(1);
   await openNavigation(page);

@@ -92,7 +92,8 @@ public class DocumentController {
         DocumentOwner owner = resolveOwner(principal, session);
         if (request != null && request.workspaceId() != null) owner = owner.inWorkspace(request.workspaceId());
         Document document = request == null ? documentService.createDocument(owner)
-                : documentService.createDocument(owner, request.title(), request.content(), request.contentJson());
+                : documentService.createDocument(owner, request.title(), request.content(), request.contentJson(),
+                        request.kind(), request.parentId());
         URI location = URI.create("/api/documents/" + document.getId());
         return ResponseEntity.created(location).body(toResponse(document));
     }
@@ -207,27 +208,67 @@ public class DocumentController {
         String scope = request.scope() == null ? "document" : request.scope();
         boolean scopedSelection = "selected".equals(scope) || "section".equals(scope);
         boolean selectionOnly = scopedSelection && !request.includeDocumentContext();
-        boolean generateTitle = isUntitled(document.getTitle());
+        String intent = request.intent() == null ? "auto" : request.intent();
+        boolean autocomplete = "autocomplete".equals(intent);
+        boolean workspaceReview = request.workspaceReferences() != null;
+        if (workspaceReview && (!"reply".equals(intent) || !"document".equals(scope) || document.isArchived()
+                || request.referenceIds() != null || request.selectedText() != null || request.structure() != null
+                || !request.conversation().isEmpty())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose active documents for a read-only answer.");
+        }
+        if (autocomplete && (!selectionOnly || request.selectedText() == null || request.selectedText().length() > 800
+                || request.selectedStructure() != null || !request.conversation().isEmpty()
+                || request.referenceIds() != null || request.writingStyle() != null || request.styleSample() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Autocomplete requires a short excerpt only.");
+        }
+        if ("review".equals(intent) && "cursor".equals(scope)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a passage or the whole note for review.");
+        }
+        var references = new ArrayList<DeepSeekAiService.Reference>();
+        var referenceIds = workspaceReview ? List.copyOf(request.workspaceReferences().keySet()) : request.referenceIds();
+        if (referenceIds != null) {
+            for (String referenceId : referenceIds.stream().distinct().toList()) {
+                Document reference = documentService.getDocument(referenceId, owner.inWorkspace(document.getWorkspaceId()));
+                if (reference.isArchived() || id.equals(referenceId)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose another active note.");
+                }
+                if (workspaceReview && reference.getRevision() != request.workspaceReferences().get(referenceId).longValue()) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "A source changed. Refresh the workspace and try again.");
+                }
+                String text = workspaceReview ? DocumentContentText.forWorkspaceReview(reference.getContent(), null)
+                        : DocumentContentText.toPlainText(reference.getContent());
+                references.add(new DeepSeekAiService.Reference(reference.getTitle(),
+                        DocumentAiContext.referenceExcerpt(text, request.instruction())));
+            }
+        }
+        var context = new DeepSeekAiService.WritingContext(request.writingStyle(), request.styleSample(), references);
+        boolean generateTitle = "auto".equals(intent) && isUntitled(document.getTitle());
+        if ("rewrite".equals(intent) && !scopedSelection) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select the passage you want to rewrite.");
+        }
         if (scopedSelection && (request.selectedText() == null || request.selectedText().isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select text for this edit.");
         }
         List<String> headings = new ArrayList<>();
-        String documentText = selectionOnly ? "" : DocumentContentText.toPlainText(document.getContent(), headings);
+        String documentText = workspaceReview ? DocumentContentText.forWorkspaceReview(document.getContent(), headings)
+                : selectionOnly ? "" : DocumentContentText.toPlainText(document.getContent(), headings);
         AiUsageService.Execution execution = aiService.reserve(
                 owner, address, idempotencyKey, id,
                 selectionOnly ? null : document.getTitle(),
                 documentText,
-                selectionOnly ? null : objectMapper.valueToTree(document.getContentJson()),
+                selectionOnly || workspaceReview ? null : objectMapper.valueToTree(document.getContentJson()),
                 headings,
                 selectionOnly ? request.selectedStructure() : request.structure(),
                 request.selectedText(),
                 scope,
                 request.instruction(),
-                (selectionOnly ? List.<AiConversationMessage>of() : request.conversation()).stream()
+                (Boolean.TRUE.equals(request.includeConversation())
+                        || (request.includeConversation() == null && !selectionOnly)
+                        ? request.conversation() : List.<AiConversationMessage>of()).stream()
                         .map(message -> new DeepSeekAiService.ConversationMessage(message.role(), message.content()))
-                        .toList(), stream, generateTitle);
+                        .toList(), stream, generateTitle, intent, context);
         String editableText = "document".equals(scope) ? documentText : request.selectedText();
-        return new DocumentAiRequest(execution, id, owner, scope, editableText, document.getRevision(), generateTitle);
+        return new DocumentAiRequest(execution, id, owner, scope, editableText, document.getRevision(), generateTitle, intent);
     }
 
     private void streamAi(OutputStream output, HttpServletResponse response, DocumentAiRequest edit) {
@@ -247,31 +288,44 @@ public class DocumentController {
 
     private AiResponse aiResponse(AiUsageService.Answer answer, DocumentAiRequest edit) {
         DeepSeekAiService.AiResult result = answer.result();
-        Document latest = documentService.getDocument(edit.id(), edit.owner());
-        if (latest.getRevision() != edit.revision()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "The document changed. Request a fresh edit.");
-        }
+        documentService.getDocument(edit.id(), edit.owner());
         List<AiEditResponse> changes = result.changes().stream()
                 .filter(change -> {
-                    if ("cursor".equals(edit.scope())) {
+                    if ("reply".equals(edit.intent()) || "autocomplete".equals(edit.intent())) return false;
+                    if ("continue".equals(edit.intent()) || "cursor".equals(edit.scope())) {
                         return change.anchor().isEmpty() && !change.replacement().isBlank();
                     }
                     return countOccurrences(edit.editableText(), change.anchor()) == 1;
                 })
                 .map(change -> new AiEditResponse(change.kind(), change.anchor(), change.replacement(), change.summary()))
                 .toList();
-        List<DeepSeekAiService.AiOperation> operations = result.operations();
+        boolean wrongOperation = result.operations().stream().anyMatch(operation -> {
+            String target = operation.target().path("kind").stringValue("");
+            return switch (edit.intent()) {
+                case "reply", "review", "autocomplete" -> true;
+                case "rewrite" -> !("replace_text".equals(operation.action()) && "selection".equals(target));
+                case "continue" -> !("insert_content".equals(operation.action()) && "cursor".equals(target)
+                        && !operation.content().isBlank());
+                default -> false;
+            };
+        });
+        boolean wrongChange = !"auto".equals(edit.intent()) && !"review".equals(edit.intent())
+                && changes.size() != result.changes().size();
+        boolean intentMismatch = wrongOperation || wrongChange;
         DocumentAiContext context = edit.execution().context();
         var sources = context.sources().stream()
                 .filter(source -> result.sources().contains(source.id()))
                 .toList();
+        var sectionsUsed = context.limited()
+                ? context.sources().stream().map(DocumentAiContext.Source::label).distinct().toList()
+                : List.<String>of();
         return new AiResponse(result.answer(), edit.generateTitle() ? result.suggestedTitle() : null,
-                changes, operations, edit.revision(), answer.usage(),
-                sources, context.limited());
+                intentMismatch ? List.of() : changes, intentMismatch ? List.of() : result.operations(),
+                edit.revision(), answer.usage(), sources, context.limited(), sectionsUsed, intentMismatch);
     }
 
     private record DocumentAiRequest(AiUsageService.Execution execution, String id, DocumentOwner owner,
-            String scope, String editableText, long revision, boolean generateTitle) {}
+            String scope, String editableText, long revision, boolean generateTitle, String intent) {}
 
     private boolean isUntitled(String title) {
         return title == null || title.isBlank() || title.trim().equalsIgnoreCase("Untitled");
@@ -404,7 +458,8 @@ public class DocumentController {
     }
 
     public record CreateRequest(@Size(max=160) String title, @Size(max=5000000) String content,
-            Map<String,Object> contentJson, @Size(max=36) String workspaceId) {}
+            Map<String,Object> contentJson, @Size(max=36) String workspaceId,
+            @Pattern(regexp="note|project|folder") String kind, @Size(max=36) String parentId) {}
     public record DocumentRequest(@NotNull @Size(max=160) String title, @NotNull @Size(max=5000000) String content,
             Map<String,Object> contentJson, @Min(1) Long revision) {}
     public record OrganizationRequest(@Size(max=36) String parentId, Boolean favorite, Boolean archived,
@@ -418,8 +473,14 @@ public class DocumentController {
             @Size(max=24000) String structure,
             @Size(max=24000) String selectedStructure,
             @Pattern(regexp="selected|section|document|cursor") String scope,
+            @Pattern(regexp="auto|reply|rewrite|continue|edit|review|autocomplete") String intent,
+            @Size(max=3) List<@NotBlank @Size(max=36) String> referenceIds,
+            @Size(max=3) Map<@NotBlank @Size(max=36) String, @NotNull @Min(1) Long> workspaceReferences,
+            @Size(max=500) String writingStyle,
+            @Size(max=800) String styleSample,
             @NotNull @Min(1) Long revision,
             boolean includeDocumentContext,
+            Boolean includeConversation,
             @Size(max=8) List<@Valid AiConversationMessage> conversation) {
         public List<AiConversationMessage> conversation() {
             return conversation == null ? List.of() : conversation.stream()
@@ -433,7 +494,8 @@ public class DocumentController {
     public record AiEditResponse(String kind, String anchor, String replacement, String summary) {}
     public record AiResponse(String answer, String suggestedTitle, List<AiEditResponse> changes,
             List<DeepSeekAiService.AiOperation> operations, long revision, AiUsageResponse usage,
-            List<DocumentAiContext.Source> sources, boolean limitedContext) {}
+            List<DocumentAiContext.Source> sources, boolean limitedContext, List<String> sectionsUsed,
+            boolean intentMismatch) {}
     public record AiQuotaError(String code, String message) {}
     public record VersionSummary(String id, long revision, String title, long createdAt, String editorUserId, String reason) {
         static VersionSummary from(DocumentVersion version) {
@@ -443,7 +505,7 @@ public class DocumentController {
     public record DocumentResponse(String id, String title, String content, long createdAt, long updatedAt,
             String parentId, boolean favorite, Long deletedAt, String workspaceId, String ownerId,
             String contentFormat, int formatVersion, Map<String,Object> contentJson, String icon, String coverRef,
-            boolean archived, long sortOrder, long lastEditedAt, long revision, long rowVersion) {}
+            boolean archived, long sortOrder, long lastEditedAt, long revision, long rowVersion, String kind) {}
 
     public record WhatsAppShareResponse(String shareUrl) {
     }
@@ -476,6 +538,6 @@ public class DocumentController {
                 document.getDeletedAt(), document.getWorkspaceId(),
                 document.getOwnerUser() == null ? null : document.getOwnerUser().getId(),
                 document.getContentFormat(), document.getFormatVersion(), document.getContentJson(), document.getIcon(), document.getCoverRef(),
-                document.isArchived(), document.getSortOrder(), document.getLastEditedAt(), document.getRevision(), document.getRowVersion());
+                document.isArchived(), document.getSortOrder(), document.getLastEditedAt(), document.getRevision(), document.getRowVersion(), document.getDocumentKind());
     }
 }
