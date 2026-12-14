@@ -411,7 +411,7 @@ function positionBlockControls() {
   }
   const blockBounds = currentBlock.dom.getBoundingClientRect();
   const controlsBounds = elements.blockControls.getBoundingClientRect();
-  const left = Math.max(6, blockBounds.left - controlsBounds.width - 7);
+  const left = Math.max(0, blockBounds.left - controlsBounds.width - 7);
   const top = Math.max(
     6,
     Math.min(blockBounds.top, window.innerHeight - controlsBounds.height - 6),
@@ -1391,6 +1391,15 @@ observeEditorLayout(elements, () => {
     },
     hideTableControls,
     updateWritingStats,
+    phoneBlockMenu(menu) {
+      const block = currentBlock;
+      if (!block) return;
+      menu("Block actions", [
+        ["Insert below", addBlockAfterCurrent],
+        ["Move up", () => moveBlockByDirection(block, -1)],
+        ["Move down", () => moveBlockByDirection(block, 1)],
+      ]);
+    },
     syncDocument: insertions.syncDocument,
   };
 }

@@ -53,3 +53,21 @@ The source picker starts empty on every opening. Edited this week selects up to 
 A workspace request sends the primary document ID and revision, a map of up to three reference IDs and revisions, and the question. The server validates ownership, workspace, active status and revision before reserving usage. It preserves checklist status, dates and priorities in the text. The main note uses the existing context budget and each additional note contributes at most 1,200 UTF-8 bytes. Long notes can omit important details. Source buttons identify the selected notes and do not certify individual claims.
 
 Each request is read-only and independent. There is no chat history or automatic edit. Closing the dialog or choosing Stop cancels the browser request and ignores late replies. A provider call already in progress can count toward usage. Retry sends a new request. If another device has changed a source, reload the workspace and review the current version before asking again.
+
+## Mobile workspace
+
+At 760 CSS pixels and below, Home defaults to a compact list unless you already chose a layout. Use the bottom bar for Home, Tasks, AI and More. Tap the floating plus for a blank note, Quick capture, project, folder or template. Search opens a full-screen picker. Choosing a result remembers up to four queries for that workspace in this tab. Clear history removes them.
+
+Swipe a card right to toggle its star or left to archive it. Undo remains available for six seconds. Archive a page with children through the card menu because archiving moves its children to the root.
+
+In the editor, Tabs switches among open notes. The ellipsis opens note actions including search, links, backlinks, word count, history and focus mode. Phones use note switching in place of opening a second pane. An existing desktop split stacks when you resize the window. Hold the block handle to insert below or move a block. Drag it directly to reorder. Swipe the writing toolbar sideways for additional commands.
+
+Drag the assistant handle to change the sheet height, tap it to expand, or use the minus button to minimize. The full sheet includes saved chat controls. The sheet adjusts to the visible area above the software keyboard.
+
+### Installation and offline writing
+
+On supported browsers, install OrbitBot from the browser menu. The manifest includes shortcuts for Quick capture, My tasks and Search. Installation and shortcut support depend on the browser and operating system.
+
+After an online visit over HTTPS or localhost, a service worker keeps an offline writing page available for launches at the workspace root. Only the offline page and its script enter the service worker cache. The workspace and AI still require a connection to load. An already open editor continues to use the existing local draft and sync system.
+
+Offline launch gives you a separate draft in the current tab's session storage. Keep that tab open. Once connected, choose Return to workspace, check the destination account and save in Quick capture. Closing the tab can discard an offline draft.

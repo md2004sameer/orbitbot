@@ -43,14 +43,14 @@ export function wireDialog(dialog) {
   return dialog;
 }
 
-export function notePicker(dialog, entries, textFor, open) {
+export function notePicker(dialog, entries, textFor, open, include = () => true) {
   const input = dialog.querySelector("input");
   const list = dialog.querySelector(".space-results");
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   let index;
   function paint() {
     const query = input.value.trim().toLocaleLowerCase();
-    const hits = entries.map(entry => {
+    const hits = entries.filter(include).map(entry => {
       const body = textFor(entry);
       const title = labelFor(entry, body);
       const offset = body.toLocaleLowerCase().indexOf(query);

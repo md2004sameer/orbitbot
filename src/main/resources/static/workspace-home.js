@@ -1,4 +1,4 @@
-import { $, node, button, pathFor, labelFor, relativeTime, wireDialog, notePicker } from "./workspace-helpers.js?v=60";
+import { $, node, button, pathFor, labelFor, relativeTime, wireDialog, notePicker } from "./workspace-helpers.js?v=61";
 
 export function createWorkspaceHome({ getDocuments, getUser, getActiveId, controller, onOpenDocument, onToggleFavorite, contentToPlainText }) {
   const finder = wireDialog($("#space-finder"));
@@ -17,7 +17,54 @@ export function createWorkspaceHome({ getDocuments, getUser, getActiveId, contro
   }
 
   function search() {
-    notePicker(finder, getDocuments(), textFor, entry => onOpenDocument(entry.id));
+    const mobile = matchMedia("(max-width: 760px)").matches;
+    const input = $("#space-query");
+    const filters = $("#phone-filters");
+    const recent = $("#phone-recent");
+    const key = "orbitbot:recent-search:" + workspaceId;
+    let queries = [];
+    let filter = "All";
+    if (mobile) {
+      try { queries = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch {}
+      if (!Array.isArray(queries)) queries = [];
+      function showRecent() {
+        recent.hidden = !queries.length || Boolean(input.value);
+        recent.replaceChildren(...queries.map(query => button(query, () => {
+          input.value = query;
+          input.dispatchEvent(new Event("input"));
+          input.focus();
+        })), button("Clear history", () => {
+          queries = [];
+          try { sessionStorage.removeItem(key); } catch {}
+          showRecent();
+        }));
+      }
+      filters.replaceChildren(...["All", "Favorites", "Projects", "Folders"].map(label => {
+        const item = button(label, () => {
+          filter = label;
+          for (const option of filters.children) option.setAttribute("aria-pressed", String(option === item));
+          input.oninput();
+        });
+        item.setAttribute("aria-pressed", String(filter === label));
+        return item;
+      }));
+      input.value = "";
+      showRecent();
+      input.addEventListener("input", showRecent);
+      finder.addEventListener("close", () => {
+        input.removeEventListener("input", showRecent);
+        recent.replaceChildren();
+        filters.replaceChildren();
+      }, { once:true });
+    }
+    notePicker(finder, getDocuments(), textFor, entry => {
+      const query = input.value.trim();
+      if (mobile && query) {
+        try { sessionStorage.setItem(key, JSON.stringify([query, ...queries.filter(q => q !== query)].slice(0, 4))); } catch {}
+      }
+      onOpenDocument(entry.id);
+    }, entry => filter === "All" || (filter === "Favorites" ? entry.favorite
+      : entry.kind === (filter === "Projects" ? "project" : "folder")));
   }
   $("#space-search").onclick = search;
   $("#space-search kbd").textContent = /Mac|iPhone|iPad/u.test(navigator.platform) ? "⌘ K" : "Ctrl K";
@@ -128,8 +175,8 @@ export function createWorkspaceHome({ getDocuments, getUser, getActiveId, contro
     if (workspaceId !== user.workspaceId) {
       workspaceId = user.workspaceId;
       section = "recent";
-      layout = "grid";
-      try { if (localStorage.getItem("orbitbot:view:" + workspaceId) === "list") layout = "list"; } catch {}
+      layout = matchMedia("(max-width: 760px)").matches ? "list" : "grid";
+      try { const saved = localStorage.getItem("orbitbot:view:" + workspaceId); if (["list", "grid"].includes(saved)) layout = saved; } catch {}
       finder.close();
       actions.close();
       $("#space-action-title").textContent = "";

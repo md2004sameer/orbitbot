@@ -831,7 +831,7 @@ export function createAiAssistant({
     refreshUsage();
     button.setAttribute("aria-expanded", "true");
     if (instruction) input.value = instruction;
-    window.requestAnimationFrame(() => input.focus());
+    if (!matchMedia("(max-width: 760px)").matches) window.requestAnimationFrame(() => input.focus());
   }
 
   function close() {

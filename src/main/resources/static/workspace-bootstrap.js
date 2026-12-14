@@ -16,9 +16,13 @@ document.querySelector("#workspace-retry").addEventListener("click", () => windo
 const startupTimer = window.setTimeout(() => {
   if (!loading.hidden) showStartupError();
 }, 30000);
-import("./appdocs.js?v=60")
+import("./appdocs.js?v=61")
   .catch((cause) => {
     console.error("Unable to start the workspace:", cause);
     showStartupError();
   })
   .finally(() => window.clearTimeout(startupTimer));
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => console.warn("Offline capture unavailable."));
+}

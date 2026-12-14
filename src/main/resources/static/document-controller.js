@@ -389,7 +389,7 @@ export function createDocumentController({
       documentUi.updateBreadcrumb(activeDocument || null);
       documentUi.renderList(); refreshSaveStatus();
       if (extra.archived) showToast("Document archived. Find it in Archive.");
-      return true;
+      return updatedDocument;
     } catch (error) {
       showToast(error.message || "Couldn't update this document. Please try again.");
       console.error("Unable to update document organization:", error);
@@ -421,7 +421,7 @@ export function createDocumentController({
   async function toggleFavorite(documentId) {
     const document = getDocuments().find((entry) => entry.id === documentId);
     if (document) {
-      await updateOrganization(documentId, document.parentId, !document.favorite);
+      return updateOrganization(documentId, document.parentId, !document.favorite);
     }
   }
 

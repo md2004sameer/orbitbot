@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>OrbitBot — Free AI Document Editor &amp; Notes App</title>
     <meta name="description" content="Write notes and format documents in OrbitBot, a free online editor with AI-assisted edits, autosave, version history, and PDF and Word export." />
     <meta name="author" content="OrbitBot" />
@@ -12,6 +12,8 @@
     <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <link rel="canonical" href="https://www.orbitbot.in/" />
     <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/orbit-192.png" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OrbitBot" />
@@ -62,11 +64,12 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/stylesdocs.css?v=60" />
+    <link rel="stylesheet" href="/stylesdocs.css?v=61" />
     <script defer src="/vendor/analytics.js?v=1"></script>
-    <script defer src="/workspace-bootstrap.js?v=60"></script>
+    <script defer src="/workspace-bootstrap.js?v=61"></script>
   </head>
   <body>
+    <div id="phone-undo" role="status" hidden><span></span><button type="button">Undo</button></div>
     <div class="app-shell">
       <aside class="sidebar" aria-label="Document navigation">
         <div class="sidebar-brand-row">
@@ -220,6 +223,13 @@
             <button type="button" id="workspace-retry">Try again</button>
           </div>
           <div class="workspace-home" id="welcome-state" hidden>
+            <nav class="phone phone-home-nav" aria-label="Mobile workspace">
+              <button data-phone="home" aria-current="page"><span>⌂</span>Home</button>
+              <button data-phone="my-tasks"><span>☑</span>Tasks</button>
+              <button data-phone="ask-workspace"><span>✦</span>AI</button>
+              <button data-phone="sidebar-toggle"><span>•••</span>More</button>
+            </nav>
+            <button class="phone" id="phone-create" aria-label="Create in workspace">＋</button>
             <div class="home-header">
               <div>
                 <p class="eyebrow" id="home-greeting">A little room to think</p>
@@ -275,6 +285,11 @@
           </div>
 
           <article class="editor" id="editor" hidden>
+            <div class="phone phone-bar">
+              <button id="phone-tabs" aria-label="Switch tabs">Tabs</button>
+              <span id="phone-sync"></span>
+              <button id="phone-actions" aria-label="Note options">•••</button>
+            </div>
             <div class="page-tools">
               <nav class="page-strip" aria-label="Open documents"></nav>
               <nav class="breadcrumb" aria-label="Document path"></nav>
@@ -426,10 +441,10 @@
             <button type="button" class="dock-style" data-command-menu="style" aria-labelledby="editor-style-name editor-style-label" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu" title="Text style"><span class="visually-hidden" id="editor-style-name">Text style</span><span id="editor-style-label">Body text</span><span aria-hidden="true">⌄</span></button>
             <button type="button" class="dock-bold" data-format="bold" aria-label="Bold" aria-pressed="false" title="Bold"><span aria-hidden="true">B</span></button>
             <button type="button" class="dock-italic" data-format="italic" aria-label="Italic" aria-pressed="false" title="Italic"><span aria-hidden="true">I</span></button>
-            <button type="button" data-command-menu="lists" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Lists <span aria-hidden="true">⌄</span></button>
-            <button type="button" data-format="link" aria-controls="toolbar-link-editor" aria-expanded="false" title="Insert or edit a link">Link</button>
-            <button type="button" data-command-menu="insert" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Insert <span aria-hidden="true">⌄</span></button>
-            <button type="button" data-command-id="undo" title="Undo" disabled>Undo</button>
+            <button type="button" aria-label="Lists" data-command-menu="lists" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Lists <span aria-hidden="true">⌄</span></button>
+            <button type="button" aria-label="Link" data-format="link" aria-controls="toolbar-link-editor" aria-expanded="false" title="Insert or edit a link">Link</button>
+            <button type="button" aria-label="Insert" data-command-menu="insert" aria-haspopup="menu" aria-expanded="false" aria-controls="editor-command-menu">Insert <span aria-hidden="true">⌄</span></button>
+            <button type="button" aria-label="Undo" data-command-id="undo" title="Undo" disabled>Undo</button>
             <button type="button" id="ai-assistant-button" class="dock-ai" aria-label="Open AI Assistant" aria-expanded="false" title="AI Assistant (Alt+A)">AI</button>
             <button type="button" class="wide-page-toggle" id="wide-page-toggle" aria-pressed="false" aria-label="Toggle wide page" title="Toggle wide page">↔ Wide</button>
             <button type="button" class="focus-toggle" id="focus-toggle" aria-pressed="false" aria-keyshortcuts="Alt+Shift+F" title="Focus mode (Alt+Shift+F)">Focus</button>
@@ -442,6 +457,8 @@
           <div class="editor-command-menu" id="editor-command-menu" role="menu" hidden></div>
           <aside class="ai-assistant" id="ai-assistant-panel" aria-label="AI Assistant" hidden>
             <header class="ai-assistant-header">
+              <button class="phone" id="phone-ai-grip" type="button" aria-label="Expand assistant">━</button>
+              <button class="phone" id="phone-ai-min" type="button" aria-label="Minimize assistant">−</button>
               <div>
                 <span class="ai-assistant-eyebrow">OrbitBot AI</span>
                 <h2>Writing partner</h2>
@@ -557,6 +574,10 @@
             </form>
           </aside>
         </section>
+        <dialog id="phone-sheet" class="space-dialog" aria-labelledby="phone-sheet-title">
+          <div class="space-bar"><h2 id="phone-sheet-title"></h2><button type="button" data-dismiss aria-label="Close menu">×</button></div>
+          <div class="space-results"></div>
+        </dialog>
         <div id="link-suggestions" class="space-results" hidden></div>
         <dialog class="space-dialog" id="workspace-ai" aria-labelledby="workspace-ai-heading">
           <div class="space-bar"><h2 id="workspace-ai-heading">Ask your workspace</h2><button type="button" data-dismiss aria-label="Close workspace AI">×</button></div>
@@ -617,6 +638,8 @@
         </dialog>
         <dialog class="space-dialog" id="space-finder" aria-label="Search workspace">
           <div class="space-bar"><input type="search" id="space-query" aria-label="Search notes" placeholder="Search titles and text…" autocomplete="off" /><button type="button" data-dismiss aria-label="Close search">×</button></div>
+          <div class="phone space-row" id="phone-filters" aria-label="Search filters"></div>
+          <div class="phone space-row" id="phone-recent" aria-label="Recent searches"></div>
           <div class="space-results"></div>
         </dialog>
         <dialog class="space-dialog" id="space-actions" aria-labelledby="space-action-title">

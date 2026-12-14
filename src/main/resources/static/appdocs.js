@@ -1,3 +1,4 @@
+import { setupPhone } from "./mobile.js?v=1";
 import { createWorkspaceAi } from "./workspace-ai.js?v=60";
 import { createProductivity } from "./workspace-productivity.js?v=60";
 import { createOrganization } from "./workspace-organization.js?v=60";
@@ -5,19 +6,19 @@ import { createPreferencesController } from "./preferences-controller.js?v=25";
 import { createAccountController } from "./account-controller.js?v=60";
 import { createAccountUi } from "./account-ui.js?v=36";
 import { contentToPlainText, editorContentFromStored } from "./document-content.js?v=31";
-import { createDocumentController } from "./document-controller.js?v=60";
+import { createDocumentController } from "./document-controller.js?v=61";
 import { createDocumentStorage } from "./document-storage.js?v=60";
 import { createDocumentUi } from "./document-ui.js?v=60";
-import { initializeEditorUi } from "./editor-ui.js?v=60";
+import { initializeEditorUi } from "./editor-ui.js?v=61";
 import { createSidebarController } from "./sidebar-controller.js?v=32";
 import { createThemeController } from "./theme-controller.js?v=25";
 import { createTrashController } from "./trash-controller.js?v=25";
-import { createWorkspaceHome } from "./workspace-home.js?v=60";
+import { createWorkspaceHome } from "./workspace-home.js?v=61";
 import { createArchiveController } from "./archive-controller.js?v=25";
 import { createDocumentDetails } from "./document-details.js?v=35";
 import { createWorkspaceNavigation } from "./workspace-navigation.js?v=30";
 import { createEditorTitle } from "./editor-title.js?v=32";
-import { createAiAssistant } from "./ai-assistant.js?v=55";
+import { createAiAssistant } from "./ai-assistant.js?v=61";
 
 const elements = {
   list: document.querySelector("#document-list"),
@@ -156,6 +157,7 @@ function setSaveStatus(status, text) {
     elements.saveStatus.classList.add(status);
   }
   elements.saveStatusText.textContent = text;
+  document.querySelector("#phone-sync").textContent = status === "saved" ? "✓ Saved" : status === "error" ? "Retry sync" : status === "local" ? "Local" : "Saving…";
   elements.saveStatus.dataset.state = status;
   document.querySelector("#retry-sync").hidden = status === "saved" || status === "saving";
 }
@@ -599,6 +601,7 @@ workspaceNavigation = createWorkspaceNavigation({
 });
 await accountController.initialize();
 if (elements.workspaceError.hidden) workspaceNavigation.initialize();
+setupPhone(workspaceTools, workspaceHome, editorUi);
 
 function initializeOnboarding() {
   const dialog = document.querySelector("#onboarding-dialog");
@@ -654,4 +657,18 @@ function initializeOnboarding() {
   window.requestAnimationFrame(() => dialog.showModal());
 }
 
-if (elements.workspaceError.hidden) initializeOnboarding();
+if (elements.workspaceError.hidden) {
+  const shortcut = new URLSearchParams(location.search).get("open");
+  const targets = { capture: "#space-launch [data-capture]", draft: "#space-launch [data-capture]", tasks: "#my-tasks", search: "#space-search" };
+  if (Object.hasOwn(targets, shortcut)) {
+    document.querySelector(targets[shortcut]).click();
+    if (shortcut === "draft") {
+      const field = document.querySelector("#quick-capture textarea");
+      try { field.value = sessionStorage.getItem("orbitbot.offlineCapture") || ""; } catch {}
+      document.querySelector("#quick-capture form").addEventListener("reset", () => {
+        try { sessionStorage.removeItem("orbitbot.offlineCapture"); } catch {}
+      }, { once:true });
+    }
+    history.replaceState(history.state, "", location.pathname);
+  } else initializeOnboarding();
+}

@@ -1,9 +1,20 @@
 {
   "name": "OrbitBot",
-  "short_name": "OrbitBot",
   "description": "Free online notes and rich text editor.",
+  "short_name": "OrbitBot",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f7f7f4",
-  "theme_color": "#617459"
+  "theme_color": "#466449",
+  "icons": [
+    { "src": "/orbit-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/orbit-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "Quick capture", "url": "/?open=capture" },
+    { "name": "My tasks", "url": "/?open=tasks" },
+    { "name": "Search notes", "url": "/?open=search" }
+  ]
 }
